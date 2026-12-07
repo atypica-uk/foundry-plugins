@@ -1,0 +1,17 @@
+{
+  "name": "foundry-plugins",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "First-party plugins for @atypica/foundry",
+  "license": "MIT",
+  "packageManager": "pnpm@9.15.9",
+  "engines": {
+    "node": ">=26.4"
+  },
+  "scripts": {
+    "typecheck": "pnpm -r --if-present run typecheck",
+    "test": "pnpm -r --if-present run test",
+    "build": "pnpm -r --if-present run build"
+  }
+}

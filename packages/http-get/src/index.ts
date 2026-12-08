@@ -169,12 +169,7 @@ function parseInput(value: unknown): ParsedInput {
   } catch {
     throw new Error("http_get url is not a valid URL");
   }
-  if (url.protocol !== "http:" && url.protocol !== "https:") {
-    throw new Error("http_get only supports http and https URLs");
-  }
-  if (url.username !== "" || url.password !== "") {
-    throw new Error("http_get URLs must not contain credentials");
-  }
+  assertRemoteURL(url);
   return { url, method };
 }
 
@@ -213,11 +208,20 @@ function isPrivateIPv6(address: string): boolean {
   const value = address.toLowerCase();
   const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(value);
   if (mapped !== null) return isPrivateIPv4(mapped[1]!);
+  const hexMapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(value);
+  if (hexMapped !== null) {
+    const high = Number.parseInt(hexMapped[1]!, 16);
+    const low = Number.parseInt(hexMapped[2]!, 16);
+    return isPrivateIPv4(
+      `${high >> 8}.${high & 0xff}.${low >> 8}.${low & 0xff}`,
+    );
+  }
   if (value === "::" || value === "::1") return true;
   if (/^f[cd][0-9a-f]{2}:/.test(value)) return true;
   if (/^fe[89ab][0-9a-f]:/.test(value)) return true;
   if (/^ff[0-9a-f]{2}:/.test(value)) return true;
   if (value.startsWith("2001:db8:")) return true;
+  if (value.startsWith("64:ff9b:")) return true;
   return false;
 }
 
@@ -236,14 +240,25 @@ function isTextual(contentType: string): boolean {
   const value = contentType.toLowerCase();
   return (
     value.startsWith("text/") ||
-    value === "application/json" ||
-    value === "application/ld+json" ||
-    value === "application/xml" ||
-    value === "application/javascript" ||
-    value === "application/x-www-form-urlencoded" ||
+    value.startsWith("application/json") ||
+    value.startsWith("application/xml") ||
+    value.startsWith("application/javascript") ||
+    value.startsWith("application/x-www-form-urlencoded") ||
     value.includes("+json") ||
     value.includes("+xml")
   );
+}
+
+function assertRemoteURL(url: URL): void {
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    throw new Error("http_get only supports http and https URLs");
+  }
+  if (url.username !== "" || url.password !== "") {
+    throw new Error("http_get URLs must not contain credentials");
+  }
+  if (url.port !== "" && url.port !== "80" && url.port !== "443") {
+    throw new Error("http_get URLs must use port 80 or 443");
+  }
 }
 
 interface BoundedBody {
@@ -355,11 +370,12 @@ async function fetchText(
       } catch {
         return failure(`http_get redirect location is invalid: ${location}`);
       }
-      if (next.protocol !== "http:" && next.protocol !== "https:") {
-        return failure(`http_get redirect must use http or https: ${next.href}`);
-      }
-      if (next.username !== "" || next.password !== "") {
-        return failure("http_get redirect must not contain credentials");
+      try {
+        assertRemoteURL(next);
+      } catch (error) {
+        return failure(
+          `http_get redirect is not allowed: ${error instanceof Error ? error.message : String(error)}`,
+        );
       }
       if (response.status === 303) method = "GET";
       url = next;

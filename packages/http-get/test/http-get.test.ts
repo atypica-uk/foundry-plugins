@@ -87,6 +87,17 @@ describe("http_get", () => {
     expect(new Headers(init?.headers).get("accept")).toContain("text/html");
   });
 
+  it("accepts JSON content types with parameters", async () => {
+    const result = await tool({}, {
+      fetch: async () =>
+        response('{"ok":true}', 200, {
+          "content-type": "application/json; charset=utf-8",
+        }),
+    }).execute({ url: "https://docs.example.com/api" }, context());
+
+    expect(result).toEqual({ content: '{"ok":true}' });
+  });
+
   it("summarizes a HEAD response", async () => {
     const result = await tool({}, {
       fetch: async () =>
@@ -115,7 +126,14 @@ describe("http_get", () => {
   });
 
   it("refuses private, loopback and reserved addresses before fetching", async () => {
-    for (const address of ["127.0.0.1", "10.0.0.1", "::1", "fe80::1", "224.0.0.1"]) {
+    for (const address of [
+      "127.0.0.1",
+      "10.0.0.1",
+      "::1",
+      "fe80::1",
+      "::ffff:7f00:1",
+      "224.0.0.1",
+    ]) {
       const fetch = vi.fn();
       const result = await tool(
         {},
@@ -213,6 +231,7 @@ describe("http_get", () => {
       { url: "" },
       { url: "ftp://docs.example.com/" },
       { url: "https://user:pass@docs.example.com/" },
+      { url: "https://docs.example.com:8080/" },
       { url: "https://docs.example.com/", method: "POST" },
       { url: "https://docs.example.com/", extra: true },
     ]) {

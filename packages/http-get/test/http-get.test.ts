@@ -1,0 +1,282 @@
+import { createServer } from "node:http";
+import { once } from "node:events";
+import { describe, expect, it, vi } from "vitest";
+import { FoundryError } from "@atypica/foundry";
+import { httpGet, type HttpGetDependencies, type HttpGetOptions } from "../src/index";
+
+const PUBLIC = [{ address: "93.184.216.34", family: 4 }] as const;
+
+function tool(
+  options: Partial<HttpGetOptions> = {},
+  dependencies: HttpGetDependencies = {},
+) {
+  const plugin = httpGet(
+    { hosts: ["docs.example.com"], ...options },
+    { lookup: async () => PUBLIC, ...dependencies },
+  );
+  const definition = plugin.brokeredTools?.[0];
+  if (definition === undefined) throw new Error("expected a brokered tool");
+  return definition;
+}
+
+function context() {
+  return {
+    signal: new AbortController().signal,
+    runID: "run",
+    sessionID: "ses",
+    agentID: "agent",
+    callID: "call",
+    progress: () => undefined,
+  };
+}
+
+function response(
+  body: string | null,
+  status: number,
+  headers: Record<string, string>,
+): Response {
+  return new Response(body, { status, headers });
+}
+
+describe("httpGet options", () => {
+  it("declares the brokered tool and egress policy", () => {
+    const definition = tool({ hosts: ["docs.example.com", "example.org"] });
+
+    expect(definition.name).toBe("http_get");
+    expect(definition.egress).toEqual({
+      hosts: ["docs.example.com", "example.org"],
+      methods: ["GET", "HEAD"],
+    });
+    expect(definition.input.required).toEqual(["url"]);
+  });
+
+  it("rejects malformed hosts and bounds", () => {
+    for (const options of [
+      { hosts: [] },
+      { hosts: ["*.example.com"] },
+      { hosts: ["example.com/path"] },
+      { hosts: ["user@example.com"] },
+      { hosts: ["docs.example.com"], timeoutMs: 0 },
+      { hosts: ["docs.example.com"], maxBytes: 2 * 1024 * 1024 },
+      { hosts: ["docs.example.com"], maxRedirects: 11 },
+      { hosts: ["docs.example.com"], userAgent: "" },
+    ]) {
+      expect(() => httpGet(options as HttpGetOptions)).toThrow(FoundryError);
+    }
+  });
+});
+
+describe("http_get", () => {
+  it("fetches text from an allowlisted public host", async () => {
+    const fetch = vi.fn(async () =>
+      response("hello", 200, { "content-type": "text/plain" }),
+    );
+    const result = await tool({}, { fetch }).execute(
+      { url: "https://docs.example.com/guide" },
+      context(),
+    );
+
+    expect(result).toEqual({ content: "hello" });
+    expect(fetch).toHaveBeenCalledOnce();
+    const [url, init] = fetch.mock.calls[0]!;
+    expect(String(url)).toBe("https://docs.example.com/guide");
+    expect(init).toMatchObject({
+      method: "GET",
+      redirect: "manual",
+    });
+    expect(new Headers(init?.headers).get("accept")).toContain("text/html");
+  });
+
+  it("accepts JSON content types with parameters", async () => {
+    const result = await tool({}, {
+      fetch: async () =>
+        response('{"ok":true}', 200, {
+          "content-type": "application/json; charset=utf-8",
+        }),
+    }).execute({ url: "https://docs.example.com/api" }, context());
+
+    expect(result).toEqual({ content: '{"ok":true}' });
+  });
+
+  it("summarizes a HEAD response", async () => {
+    const result = await tool({}, {
+      fetch: async () =>
+        response(null, 200, {
+          "content-type": "text/html",
+          "content-length": "1234",
+        }),
+    }).execute({ url: "https://docs.example.com/", method: "HEAD" }, context());
+
+    expect(result.isError).toBeUndefined();
+    expect(result.content).toContain("HTTP 200");
+    expect(result.content).toContain("content-type: text/html");
+    expect(result.content).toContain("content-length: 1234");
+  });
+
+  it("refuses a host that is not allowlisted without fetching", async () => {
+    const fetch = vi.fn();
+    const result = await tool({}, { fetch }).execute(
+      { url: "https://evil.example/" },
+      context(),
+    );
+
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain("not allowlisted");
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("refuses private, loopback and reserved addresses before fetching", async () => {
+    for (const address of [
+      "127.0.0.1",
+      "10.0.0.1",
+      "::1",
+      "fe80::1",
+      "::ffff:7f00:1",
+      "224.0.0.1",
+    ]) {
+      const fetch = vi.fn();
+      const result = await tool(
+        {},
+        { fetch, lookup: async () => [{ address, family: address.includes(":") ? 6 : 4 }] },
+      ).execute({ url: "https://docs.example.com/" }, context());
+
+      expect(result.isError).toBe(true);
+      expect(result.content).toContain("private address");
+      expect(fetch).not.toHaveBeenCalled();
+    }
+  });
+
+  it("follows allowlisted redirects and re-checks the host", async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        response(null, 302, { location: "https://other.example/next" }),
+      )
+      .mockResolvedValueOnce(
+        response("redirected", 200, { "content-type": "text/plain" }),
+      );
+    const result = await tool(
+      { hosts: ["docs.example.com", "other.example"] },
+      { fetch },
+    ).execute({ url: "https://docs.example.com/start" }, context());
+
+    expect(result).toEqual({ content: "redirected" });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(String(fetch.mock.calls[1]![0])).toBe("https://other.example/next");
+  });
+
+  it("refuses a redirect to a host outside the allowlist", async () => {
+    const fetch = vi.fn(async () =>
+      response(null, 302, { location: "https://evil.example/next" }),
+    );
+    const result = await tool({}, { fetch }).execute(
+      { url: "https://docs.example.com/start" },
+      context(),
+    );
+
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain("not allowlisted");
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it("refuses oversized and non-text responses", async () => {
+    const oversized = await tool({ maxBytes: 5 }, {
+      fetch: async () =>
+        response("123456", 200, { "content-type": "text/plain" }),
+    }).execute({ url: "https://docs.example.com/" }, context());
+    expect(oversized.isError).toBe(true);
+    expect(oversized.content).toContain("exceeded 5 bytes");
+
+    const binary = await tool({}, {
+      fetch: async () =>
+        response("PNG", 200, { "content-type": "image/png" }),
+    }).execute({ url: "https://docs.example.com/" }, context());
+    expect(binary.isError).toBe(true);
+    expect(binary.content).toContain("non-text");
+  });
+
+  it("returns an error for non-2xx responses", async () => {
+    const result = await tool({}, {
+      fetch: async () =>
+        response("missing", 404, { "content-type": "text/plain" }),
+    }).execute({ url: "https://docs.example.com/missing" }, context());
+
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain("HTTP 404");
+    expect(result.content).toContain("missing");
+  });
+
+  it("times out a slow request", async () => {
+    const fetch = (_url: RequestInfo | URL, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener(
+          "abort",
+          () => reject(new DOMException("Aborted", "AbortError")),
+          { once: true },
+        );
+      });
+    const result = await tool({ timeoutMs: 10 }, { fetch }).execute(
+      { url: "https://docs.example.com/" },
+      context(),
+    );
+
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain("timed out");
+  });
+
+  it("rejects invalid input", async () => {
+    const definition = tool();
+    for (const input of [
+      {},
+      { url: "" },
+      { url: "ftp://docs.example.com/" },
+      { url: "https://user:pass@docs.example.com/" },
+      { url: "https://docs.example.com:8080/" },
+      { url: "https://docs.example.com/", method: "POST" },
+      { url: "https://docs.example.com/", extra: true },
+    ]) {
+      const result = await definition.execute(input, context());
+      expect(result.isError, JSON.stringify(input)).toBe(true);
+    }
+  });
+
+  it("reads a real text response through the fetch seam", async () => {
+    const server = createServer((request, response) => {
+      response.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
+      response.end(`live ${request.method}`);
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    if (typeof address !== "object" || address === null) {
+      throw new Error("test server did not bind");
+    }
+
+    try {
+      const fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(String(input));
+        url.protocol = "http:";
+        url.hostname = "127.0.0.1";
+        url.port = String(address.port);
+        return globalThis.fetch(url, init);
+      };
+      const result = await tool({}, { fetch }).execute(
+        { url: "https://docs.example.com/live" },
+        context(),
+      );
+      expect(result).toEqual({ content: "live GET" });
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it("reports DNS failures as errors", async () => {
+    const result = await tool(
+      {},
+      { lookup: async () => Promise.reject(new Error("dns down")) },
+    ).execute({ url: "https://docs.example.com/" }, context());
+
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain("could not resolve");
+  });
+});

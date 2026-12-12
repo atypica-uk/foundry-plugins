@@ -219,9 +219,15 @@ function isPrivateIPv6(address: string): boolean {
   if (value === "::" || value === "::1") return true;
   if (/^f[cd][0-9a-f]{2}:/.test(value)) return true;
   if (/^fe[89ab][0-9a-f]:/.test(value)) return true;
+  if (/^fe[c-f][0-9a-f]:/.test(value)) return true;
   if (/^ff[0-9a-f]{2}:/.test(value)) return true;
   if (value.startsWith("2001:db8:")) return true;
+  if (/^2001:0{1,4}:/.test(value)) return true;
+  if (/^2001:(?:2|10|20):/.test(value)) return true;
+  if (value.startsWith("2002:")) return true;
   if (value.startsWith("64:ff9b:")) return true;
+  if (/^::(?:\d{1,3}\.){3}\d{1,3}$/.test(value)) return true;
+  if (/^::[0-9a-f]{1,4}:[0-9a-f]{1,4}$/.test(value)) return true;
   return false;
 }
 

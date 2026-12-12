@@ -14,11 +14,10 @@ Each package lands with its own issue and carries a peer dependency on
 |---|---|---|
 | `@atypica/foundry-plugin-http-get` | Brokered tools | [#139](https://github.com/atypica-uk/foundry/issues/139) |
 | `@atypica/foundry-plugin-opentelemetry` | Event sinks | [#137](https://github.com/atypica-uk/foundry/issues/137) |
-| `@atypica/foundry-plugin-vertex` | Provider routes | [#138](https://github.com/atypica-uk/foundry/issues/138) (scaffold) |
+| `@atypica/foundry-plugin-vertex` | Provider routes | [#138](https://github.com/atypica-uk/foundry/issues/138) |
 
-The Vertex package is a `0.0.0` scaffold published under the `bootstrap` tag
-while its implementation lands. `http-get` and `opentelemetry` are published
-normally. See [RELEASING.md](RELEASING.md).
+All three packages are published. See [RELEASING.md](RELEASING.md) for the
+versioning policy and the bootstrap steps for a new package.
 
 ```sh
 npm install @atypica/foundry-plugin-http-get

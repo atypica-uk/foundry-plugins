@@ -68,8 +68,9 @@ describe("httpGet options", () => {
 
 describe("http_get", () => {
   it("fetches text from an allowlisted public host", async () => {
-    const fetch = vi.fn(async () =>
-      response("hello", 200, { "content-type": "text/plain" }),
+    const fetch = vi.fn(
+      async (_url: RequestInfo | URL, _init?: RequestInit) =>
+        response("hello", 200, { "content-type": "text/plain" }),
     );
     const result = await tool({}, { fetch }).execute(
       { url: "https://docs.example.com/guide" },

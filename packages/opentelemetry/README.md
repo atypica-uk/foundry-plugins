@@ -88,6 +88,13 @@ The plugin owns the OTLP providers it creates and shuts them down at
 providers (for example in tests), pass a `Tracer` and `Meter` as the second
 argument; the plugin will not shut those down.
 
+## Known limitations
+
+Run spans are parented to the most recently started step span for the same
+workflow and step ID. With concurrent `forEach` items that share a step ID, a
+run span can be parented to a sibling item's step; the run-scope sink event does
+not carry the loop or `forEach` position yet.
+
 ## Security
 
 Sinks receive sensitive runtime data. This exporter records identifiers, model

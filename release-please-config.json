@@ -6,6 +6,10 @@
   "include-component-in-tag": true,
   "separate-pull-requests": false,
   "packages": {
+    "packages/github": {
+      "component": "github",
+      "changelog-path": "CHANGELOG.md"
+    },
     "packages/http-get": {
       "component": "http-get",
       "changelog-path": "CHANGELOG.md"

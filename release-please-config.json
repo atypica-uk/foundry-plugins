@@ -9,6 +9,14 @@
     "packages/http-get": {
       "component": "http-get",
       "changelog-path": "CHANGELOG.md"
+    },
+    "packages/opentelemetry": {
+      "component": "opentelemetry",
+      "changelog-path": "CHANGELOG.md"
+    },
+    "packages/vertex": {
+      "component": "vertex",
+      "changelog-path": "CHANGELOG.md"
     }
   }
 }

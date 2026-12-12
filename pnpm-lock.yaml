@@ -12,7 +12,37 @@ importers:
     devDependencies:
       '@atypica/foundry':
         specifier: 0.2.4
-        version: 0.2.4(@opencode/client@2.4.6(effect@4.1.0))(@opencode/sdk@2.4.6(@ai-sdk/provider-utils@5.0.88(zod@4.6.7))(@aws-sdk/credential-provider-node@3.972.101)(@opentui/core@0.9.13(typescript@7.0.2)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0)(typescript@7.0.2)(vite@5.4.21(@types/node@26.6.11))(web-tree-sitter@0.25.10)(ws@8.23.1))
+        version: 0.2.4(@opencode/client@2.4.6(effect@4.1.0))(@opencode/sdk@2.4.6(@ai-sdk/provider-utils@5.0.88(zod@4.6.7))(@aws-sdk/credential-provider-node@3.972.101)(@opentui/core@0.9.13(typescript@7.0.2)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0)(typescript@7.0.2)(web-tree-sitter@0.25.10)(ws@8.23.1))
+      '@types/node':
+        specifier: 26.6.11
+        version: 26.6.11
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: ^2.1.9
+        version: 2.1.9(@types/node@26.6.11)
+
+  packages/opentelemetry:
+    devDependencies:
+      '@atypica/foundry':
+        specifier: 0.2.4
+        version: 0.2.4(@opencode/client@2.4.6(effect@4.1.0))(@opencode/sdk@2.4.6(@ai-sdk/provider-utils@5.0.88(zod@4.6.7))(@aws-sdk/credential-provider-node@3.972.101)(@opentui/core@0.9.13(typescript@7.0.2)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0)(typescript@7.0.2)(web-tree-sitter@0.25.10)(ws@8.23.1))
+      '@types/node':
+        specifier: 26.6.11
+        version: 26.6.11
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: ^2.1.9
+        version: 2.1.9(@types/node@26.6.11)
+
+  packages/vertex:
+    devDependencies:
+      '@atypica/foundry':
+        specifier: 0.2.4
+        version: 0.2.4(@opencode/client@2.4.6(effect@4.1.0))(@opencode/sdk@2.4.6(@ai-sdk/provider-utils@5.0.88(zod@4.6.7))(@aws-sdk/credential-provider-node@3.972.101)(@opentui/core@0.9.13(typescript@7.0.2)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0)(typescript@7.0.2)(web-tree-sitter@0.25.10)(ws@8.23.1))
       '@types/node':
         specifier: 26.6.11
         version: 26.6.11
@@ -1747,6 +1777,7 @@ packages:
   glob@13.0.5:
     resolution: {integrity: sha512-BzXxZg24Ibra1pbQ/zE7Kys4Ua1ks7Bn6pKLkVPZ9FZe4JQS6/Q7ef3LG1H+k7lUf5l4T3PLSyYyYJVYUvfgTw==}
     engines: {node: 20 || >=22}
+    deprecated: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
 
   google-auth-library@10.9.1:
     resolution: {integrity: sha512-i1ydyHrqcIxXkWh/uBmVkzCvIuq5yiK2ATndIe5XxKholrG/MTYP9xGYka4sQhrbIAgGjL2B6NOE7rFaiF3fXw==}
@@ -2533,7 +2564,7 @@ snapshots:
     dependencies:
       nanoevents: 7.0.1
 
-  '@atypica/foundry@0.2.4(@opencode/client@2.4.6(effect@4.1.0))(@opencode/sdk@2.4.6(@ai-sdk/provider-utils@5.0.88(zod@4.6.7))(@aws-sdk/credential-provider-node@3.972.101)(@opentui/core@0.9.13(typescript@7.0.2)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0)(typescript@7.0.2)(vite@5.4.21(@types/node@26.6.11))(web-tree-sitter@0.25.10)(ws@8.23.1))':
+  '@atypica/foundry@0.2.4(@opencode/client@2.4.6(effect@4.1.0))(@opencode/sdk@2.4.6(@ai-sdk/provider-utils@5.0.88(zod@4.6.7))(@aws-sdk/credential-provider-node@3.972.101)(@opentui/core@0.9.13(typescript@7.0.2)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0)(typescript@7.0.2)(web-tree-sitter@0.25.10)(ws@8.23.1))':
     dependencies:
       '@opencode/sdk': 2.4.6(@ai-sdk/provider-utils@5.0.88(zod@4.6.7))(@aws-sdk/credential-provider-node@3.972.101)(@opentui/core@0.9.13(typescript@7.0.2)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0)(typescript@7.0.2)(vite@5.4.21(@types/node@26.6.11))(web-tree-sitter@0.25.10)(ws@8.23.1)
       yaml: 2.9.1

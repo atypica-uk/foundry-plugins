@@ -37,6 +37,8 @@ export default defineConfig({
 | `keyFilename` | Service-account key file for ADC | application default credentials |
 | `scopes` | OAuth scopes for the token source | `https://www.googleapis.com/auth/cloud-platform` |
 | `getToken` | Host-side token source override | ADC |
+| `canonical` | OpenCode catalog provider id inherited for model metadata | `googleVertex` |
+| `models` | Explicit model metadata overrides | canonical catalog |
 
 Application default credentials are resolved by `google-auth-library`: a
 `GOOGLE_APPLICATION_CREDENTIALS` file, `gcloud auth application-default login`,
@@ -54,6 +56,12 @@ key.
   `/models/*` and `/endpoints/*`.
 - Bearer auth is used; the token never enters the agent container, the generated
   OpenCode config or an event stream.
+- The route sets `canonical: "googleVertex"` so the generated config inherits
+  OpenCode's bundled Vertex model limits, pricing and capabilities. Pass
+  `models` to override individual models, or `canonical: false` with explicit
+  `models` metadata to avoid the bundled catalog entirely. Core requires
+  metadata for every used model on a custom provider, so `canonical: false`
+  without enough entries fails `MODEL_UNAVAILABLE` at startup.
 
 A failed or expired token surfaces as `MODEL_UNAVAILABLE`. The executor
 refreshes the token before expiry and fails affected requests closed if a

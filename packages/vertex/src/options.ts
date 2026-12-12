@@ -1,8 +1,9 @@
-import { FoundryError } from "@atypica/foundry";
+import { FoundryError, type ModelMetadata } from "@atypica/foundry";
 import type { VertexTokenSource } from "./token.js";
 
 const DEFAULT_PROVIDER_ID = "vertex";
 const DEFAULT_LOCATION = "global";
+const DEFAULT_CANONICAL = "googleVertex";
 const DEFAULT_SCOPES = ["https://www.googleapis.com/auth/cloud-platform"] as const;
 const PROVIDER_ID_PATTERN = /^[a-zA-Z0-9._-]+$/;
 const PROJECT_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
@@ -22,6 +23,13 @@ export interface VertexOptions {
   scopes?: readonly string[];
   /** Host-side token source override; bypasses application default credentials. */
   getToken?: VertexTokenSource["getToken"];
+  /**
+   * OpenCode catalog provider id to inherit model metadata from. Defaults to
+   * `googleVertex`. Set `false` to require explicit `models` metadata.
+   */
+  canonical?: string | false;
+  /** Explicit model metadata, merged over the canonical catalog by model id. */
+  models?: ModelMetadata[];
 }
 
 /** Normalized options used by the plugin internals. */
@@ -32,6 +40,8 @@ export interface ResolvedVertexOptions {
   keyFilename?: string;
   scopes: readonly string[];
   getToken?: VertexTokenSource["getToken"];
+  canonical?: string;
+  models?: ModelMetadata[];
 }
 
 function invalid(message: string): never {
@@ -89,6 +99,24 @@ function normalizeScopes(value: readonly string[] | undefined): readonly string[
   return value.map((scope) => requiredString("scope", scope));
 }
 
+function normalizeCanonical(value: string | false | undefined): string | undefined {
+  if (value === false) return undefined;
+  if (value === undefined) return DEFAULT_CANONICAL;
+  const canonical = requiredString("canonical", value);
+  if (!PROVIDER_ID_PATTERN.test(canonical)) {
+    invalid(`vertex: invalid canonical "${canonical}"`);
+  }
+  return canonical;
+}
+
+function normalizeModels(value: ModelMetadata[] | undefined): ModelMetadata[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) {
+    invalid("vertex: models must be an array of model metadata");
+  }
+  return value;
+}
+
 /** Validates plugin options and resolves environment defaults. */
 export function resolveOptions(options: VertexOptions): ResolvedVertexOptions {
   if (typeof options !== "object" || options === null) {
@@ -96,6 +124,11 @@ export function resolveOptions(options: VertexOptions): ResolvedVertexOptions {
   }
   if (options.getToken !== undefined && typeof options.getToken !== "function") {
     invalid("vertex: getToken must be a function");
+  }
+  const canonical = normalizeCanonical(options.canonical);
+  const models = normalizeModels(options.models);
+  if (canonical === undefined && (models === undefined || models.length === 0)) {
+    invalid("vertex: models are required when canonical is false");
   }
   return {
     project: normalizeProject(options.project),
@@ -107,5 +140,7 @@ export function resolveOptions(options: VertexOptions): ResolvedVertexOptions {
         : requiredString("keyFilename", options.keyFilename),
     scopes: normalizeScopes(options.scopes),
     getToken: options.getToken,
+    ...(canonical === undefined ? {} : { canonical }),
+    ...(models === undefined ? {} : { models }),
   };
 }

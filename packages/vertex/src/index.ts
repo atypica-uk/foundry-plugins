@@ -56,10 +56,12 @@ function modelPaths(project: string, location: string): string[] {
  *
  * Registers the `vertex` route with a global or regional endpoint, bearer auth,
  * the configured project/location and the caller's token source. By default the
- * token source uses application default credentials (a credentials file,
- * workload identity or the metadata server) with a cloud-platform scope and
- * refreshes before expiry. A `getToken` override or injected auth client is
- * available for tests and advanced hosts.
+ * route inherits OpenCode's `googleVertex` catalog metadata; pass `models` to
+ * override individual models or `canonical: false` to require explicit
+ * metadata. By default the token source uses application default credentials
+ * (a credentials file, workload identity or the metadata server) with a
+ * cloud-platform scope and refreshes before expiry. A `getToken` override or
+ * injected auth client is available for tests and advanced hosts.
  *
  * Provider routes are isolated-only; embedded and client mode reject them.
  */
@@ -82,6 +84,8 @@ export function vertex(
     modelPaths: modelPaths(resolved.project, resolved.location),
     auth: { type: "bearer" },
     credential: tokenSource,
+    ...(resolved.canonical === undefined ? {} : { canonical: resolved.canonical }),
+    ...(resolved.models === undefined ? {} : { models: resolved.models }),
   };
 
   return definePlugin({

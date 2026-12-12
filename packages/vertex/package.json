@@ -56,10 +56,10 @@
     "google-auth-library": "^11.4.0"
   },
   "peerDependencies": {
-    "@atypica/foundry": "^0.2.3"
+    "@atypica/foundry": "^0.2.9"
   },
   "devDependencies": {
-    "@atypica/foundry": "0.2.4",
+    "@atypica/foundry": "0.2.9",
     "@types/node": "26.6.11",
     "typescript": "^7.0.2",
     "vitest": "^2.1.9"

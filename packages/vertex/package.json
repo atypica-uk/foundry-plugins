@@ -1,7 +1,7 @@
 {
   "name": "@atypica/foundry-plugin-vertex",
   "version": "0.0.0",
-  "description": "Google Vertex AI provider route scaffold for @atypica/foundry",
+  "description": "Google Vertex AI provider route and ADC token source for @atypica/foundry",
   "type": "module",
   "license": "MIT",
   "author": "Luke Smith",
@@ -20,6 +20,8 @@
     "vertex",
     "google-cloud",
     "provider-route",
+    "adc",
+    "oauth",
     "isolated"
   ],
   "engines": {
@@ -49,6 +51,9 @@
   },
   "publishConfig": {
     "access": "public"
+  },
+  "dependencies": {
+    "google-auth-library": "^11.4.0"
   },
   "peerDependencies": {
     "@atypica/foundry": "^0.2.3"

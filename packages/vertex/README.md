@@ -1,12 +1,14 @@
 # @atypica/foundry-plugin-vertex
 
-> **Scaffold.** This is a `0.0.0` placeholder release. It reserves the npm name
-> and proves the trusted-publishing path; application default credentials and
-> the gated integration test are tracked in
-> [#138](https://github.com/atypica-uk/foundry/issues/138). Do not depend on it
-> yet.
+Google Vertex AI provider route for `@atypica/foundry`, with a refreshing
+host-side token source based on application default credentials.
 
-The intended configuration is:
+Provider routes are **isolated-only**. Embedded and client mode own their
+providers, so the plugin is rejected there.
+
+```sh
+npm install @atypica/foundry-plugin-vertex
+```
 
 ```ts
 import { defineConfig } from "@atypica/foundry";
@@ -20,28 +22,65 @@ export default defineConfig({
     vertex({
       project: "my-project",
       location: "europe-west4",
-      getToken: async () => ({ token: await mintAccessToken() }),
     }),
   ],
 });
 ```
 
-## Current behaviour
+## Options
 
-- Registers the `vertex` provider route (override with `providerID`).
-- Uses `https://aiplatform.googleapis.com` for `location: "global"` and
-  `https://<location>-aiplatform.googleapis.com` for a region.
-- Uses bearer auth and the caller's host-side `getToken` source. The token never
-  enters the agent container, the generated config or an event stream.
-- Allows the Vertex model, publisher-model and endpoint paths under the
-  configured project and location.
+| Option | Meaning | Default |
+|---|---|---|
+| `project` | GCP project ID | `GOOGLE_CLOUD_PROJECT` or `GCLOUD_PROJECT` |
+| `location` | Vertex region or `global` | `GOOGLE_CLOUD_LOCATION`, `GOOGLE_VERTEX_LOCATION` or `global` |
+| `providerID` | Provider ID used by the model policy | `vertex` |
+| `keyFilename` | Service-account key file for ADC | application default credentials |
+| `scopes` | OAuth scopes for the token source | `https://www.googleapis.com/auth/cloud-platform` |
+| `getToken` | Host-side token source override | ADC |
 
-Application default credentials, metadata-server discovery, token refresh
-coverage and the opt-in GCP integration test land in #138. Until then, pass a
-`getToken` source explicitly.
+Application default credentials are resolved by `google-auth-library`: a
+`GOOGLE_APPLICATION_CREDENTIALS` file, `gcloud auth application-default login`,
+workload identity federation, or the metadata server. The plugin mints and
+refreshes the token on the host; `keyFilename` selects a specific service-account
+key.
 
-## Release
+## Route
 
-The bootstrap release is published under the `bootstrap` dist-tag. The first
-real implementation lands as a breaking change (`feat!:`) so Release Please
-publishes `0.1.0` to `latest`.
+- `providerID` defaults to `vertex`.
+- `location: "global"` uses `https://aiplatform.googleapis.com`; a region uses
+  `https://<location>-aiplatform.googleapis.com`.
+- The model paths are scoped to the configured project and location:
+  `/v1/projects/<project>/locations/<location>/publishers/*/models/*`,
+  `/models/*` and `/endpoints/*`.
+- Bearer auth is used; the token never enters the agent container, the generated
+  OpenCode config or an event stream.
+
+A failed or expired token surfaces as `MODEL_UNAVAILABLE`. The executor
+refreshes the token before expiry and fails affected requests closed if a
+refresh fails.
+
+## Security
+
+Use a dedicated service account with `roles/aiplatform.user` or narrower
+Vertex AI permissions. The default OAuth scope is the broad cloud-platform
+scope; the IAM policy is the effective restriction. The host process can mint a
+token for that account, so keep the plugin and its credentials on a trusted
+host.
+
+## Testing
+
+Unit tests use a stubbed auth client and run without GCP. The opt-in integration
+test needs a GCP project and application default credentials:
+
+```sh
+FOUNDRY_VERTEX_INTEGRATION=1 \
+FOUNDRY_VERTEX_PROJECT=my-project \
+FOUNDRY_VERTEX_LOCATION=us-central1 \
+FOUNDRY_VERTEX_MODEL=gemini-2.5-flash \
+mise exec -- pnpm --filter @atypica/foundry-plugin-vertex test
+```
+
+The ADC token test runs wherever ADC works. The full isolated prompt test
+additionally needs Linux, Docker and a built isolated image, and is enabled with
+`FOUNDRY_VERTEX_RUN=1`. The route's model-path shape depends on the OpenCode
+Vertex provider; the gated run is the check for that.

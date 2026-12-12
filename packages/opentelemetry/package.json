@@ -1,7 +1,7 @@
 {
   "name": "@atypica/foundry-plugin-opentelemetry",
   "version": "0.1.0",
-  "description": "OpenTelemetry event exporter scaffold for @atypica/foundry",
+  "description": "OTLP traces and metrics exporter for @atypica/foundry",
   "type": "module",
   "license": "MIT",
   "author": "Luke Smith",
@@ -20,7 +20,9 @@
     "opentelemetry",
     "otel",
     "telemetry",
-    "observability"
+    "observability",
+    "tracing",
+    "metrics"
   ],
   "engines": {
     "node": ">=26.4"

@@ -32,9 +32,34 @@ describe("vertex options", () => {
       "https://aiplatform.googleapis.com",
     );
     expect(plugin.providerRoutes?.[0]?.auth).toEqual({ type: "bearer" });
+    expect(plugin.providerRoutes?.[0]?.canonical).toBe("googleVertex");
+    expect(plugin.providerRoutes?.[0]?.models).toBeUndefined();
     expect(plugin.providerRoutes?.[0]?.modelPaths).toContain(
       "/v1/projects/my-project/locations/global/publishers/*/models/*",
     );
+  });
+
+  it("passes explicit model metadata and can disable the canonical catalog", () => {
+    const models = [
+      {
+        id: "gemini-2.5-flash",
+        contextWindow: 1_048_576,
+        maxOutputTokens: 65_536,
+      },
+    ];
+    expect(route({ models })).toMatchObject({
+      canonical: "googleVertex",
+      models,
+    });
+
+    expect(route({ canonical: false, models })).toMatchObject({ models });
+    expect(route({ canonical: false, models })?.canonical).toBeUndefined();
+    expect(() => vertex({ project: "my-project", canonical: false, getToken: tokenSource })).toThrow(
+      FoundryError,
+    );
+    expect(() =>
+      route({ canonical: "bad id" }),
+    ).toThrow(FoundryError);
   });
 
   it("uses the regional endpoint", () => {

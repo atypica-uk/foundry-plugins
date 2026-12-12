@@ -1,0 +1,127 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to publish (for example http-get-v0.1.0)
+        required: true
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    outputs:
+      releases_created: ${{ steps.release.outputs.releases_created }}
+      paths_released: ${{ steps.release.outputs.paths_released }}
+    steps:
+      - name: Check for a release app
+        id: release-app
+        env:
+          APP_ID: ${{ secrets.RELEASE_APP_ID }}
+        run: |
+          if [ -n "$APP_ID" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Create a GitHub App token
+        id: app-token
+        if: steps.release-app.outputs.configured == 'true'
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          owner: atypica-uk
+          repositories: foundry-plugins
+      - uses: googleapis/release-please-action@v5
+        id: release
+        with:
+          token: ${{ steps.app-token.outputs.token || github.token }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  publish:
+    needs: release-please
+    if: |
+      always() && (
+        (github.event_name == 'push' && needs.release-please.outputs.releases_created == 'true') ||
+        github.event_name == 'workflow_dispatch'
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm -r --if-present run typecheck
+      - run: pnpm -r --if-present run test
+      - run: pnpm -r --if-present run build
+      - name: Require npm 11.5.1 or newer
+        run: |
+          node -e 'const [major, minor] = process.argv[1].split(".").map(Number);
+          if (major < 11 || (major === 11 && minor < 5)) {
+            console.error(`npm ${process.argv[1]} is too old for trusted publishing`);
+            process.exit(1);
+          }' "$(npm --version)"
+      - name: Publish released packages
+        env:
+          PATHS_RELEASED: ${{ needs.release-please.outputs.paths_released }}
+          DISPATCH_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            paths=""
+            for dir in packages/*; do
+              [ -f "$dir/package.json" ] || continue
+              version=$(node -p "require('./$dir/package.json').version")
+              tag="$(basename "$dir")-v$version"
+              if [ "$tag" = "$DISPATCH_TAG" ]; then
+                paths="$dir"
+              fi
+            done
+            if [ -z "$paths" ]; then
+              echo "No package matches release tag $DISPATCH_TAG"
+              exit 1
+            fi
+          else
+            paths=$(jq -r '.[]' <<<"$PATHS_RELEASED")
+          fi
+
+          for dir in $paths; do
+            name=$(node -p "require('./$dir/package.json').name")
+            version=$(node -p "require('./$dir/package.json').version")
+            tag="$(basename "$dir")-v$version"
+            if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "$tag" != "$DISPATCH_TAG" ]; then
+              echo "Tag mismatch for $name: package says $tag, dispatch says $DISPATCH_TAG"
+              exit 1
+            fi
+            if npm view "$name@$version" version >/dev/null 2>&1; then
+              echo "$name@$version is already published; skipping"
+              continue
+            fi
+            echo "Publishing $name@$version ($tag)"
+            (cd "$dir" && npm publish --provenance --access public)
+          done

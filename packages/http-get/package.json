@@ -4,13 +4,36 @@
   "description": "Allowlisted, SSRF-guarded HTTP GET/HEAD brokered tool for @atypica/foundry",
   "type": "module",
   "license": "MIT",
+  "author": "Luke Smith",
+  "homepage": "https://github.com/atypica-uk/foundry-plugins/tree/main/packages/http-get#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/atypica-uk/foundry-plugins.git",
+    "directory": "packages/http-get"
+  },
+  "bugs": {
+    "url": "https://github.com/atypica-uk/foundry-plugins/issues"
+  },
+  "keywords": [
+    "foundry",
+    "plugin",
+    "brokered-tool",
+    "http",
+    "ssrf",
+    "isolated"
+  ],
+  "engines": {
+    "node": ">=26.4"
+  },
+  "sideEffects": false,
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
-    }
+    },
+    "./package.json": "./package.json"
   },
   "files": [
     "dist",
@@ -19,14 +42,19 @@
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "prepack": "tsc -p tsconfig.json",
+    "prepublishOnly": "npm run typecheck && npm test",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit",
     "test": "vitest run"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "peerDependencies": {
     "@atypica/foundry": "^0.2.3"
   },
   "devDependencies": {
-    "@atypica/foundry": "0.2.3",
+    "@atypica/foundry": "0.2.4",
     "@types/node": "26.6.11",
     "typescript": "^7.0.2",
     "vitest": "^2.1.9"

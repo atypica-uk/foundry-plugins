@@ -22,3 +22,4 @@ jobs:
       - run: pnpm -r --if-present run typecheck
       - run: pnpm -r --if-present run test
       - run: pnpm -r --if-present run build
+      - run: pnpm run pack-smoke

@@ -1,0 +1,19 @@
+[tools]
+node = "26.14"
+pnpm = "9"
+
+[tasks.install]
+run = "pnpm install"
+
+[tasks.typecheck]
+run = "pnpm -r --if-present run typecheck"
+
+[tasks.test]
+run = "pnpm -r --if-present run test"
+
+[tasks.build]
+run = "pnpm -r --if-present run build"
+
+[tasks.pack-smoke]
+run = "node scripts/pack-smoke.mjs"
+description = "Pack each package, then typecheck and import the tarball in a clean project"

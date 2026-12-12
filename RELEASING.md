@@ -69,8 +69,17 @@ the first version is published manually.
    cd packages/<name>
    npm publish --access public
    ```
-   Revoke the token immediately afterwards.
-5. Configure the trusted publisher for that package (npm 11.10+ and account
+   Revoke the token immediately afterwards, then create and push the matching
+   tag so the history matches later releases:
+   ```sh
+   git tag <name>-v<version>
+   git push origin <name>-v<version>
+   ```
+   The bootstrap version is published with a token or 2FA, so only later
+   versions carry provenance.
+5. Create an `npm` environment in the repository settings if it does not exist;
+   the publish job uses it. Add required reviewers if you want a manual gate.
+6. Configure the trusted publisher for that package (npm 11.10+ and account
    2FA required):
    ```sh
    npm trust github @atypica/foundry-plugin-<name> \
@@ -80,11 +89,11 @@ the first version is published manually.
      --allow-publish
    npm trust list @atypica/foundry-plugin-<name>
    ```
-6. Add the package to the table in `README.md`.
-7. Prove the automation with a follow-up `fix:` commit: Release Please should
+7. Add the package to the table in `README.md`.
+8. Prove the automation with a follow-up `fix:` commit: Release Please should
    open a patch release, and merging it should publish through OIDC without an
    `NPM_TOKEN`.
-8. For a package in the first-party set, add the install command to Foundry's
+9. For a package in the first-party set, add the install command to Foundry's
    `docs/guide/plugins.md` and close the matching roadmap item (R6 for the
    plugin publishing work).
 

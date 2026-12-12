@@ -69,6 +69,15 @@ Then bootstrap its trusted publisher as in the checklist below. The first real
 implementation must land as a breaking `feat!:` change, so Release Please bumps
 `0.0.0` to `0.1.0` and publishes it to `latest`.
 
+The first publish of a new package name creates a permanent `0.0.0-stage`
+placeholder ("Temporary package placeholder for staged publishing"). The real
+version can take several minutes to appear, so `npm view` may return 404 until
+then. The first publish also sets `latest` to the new version even when
+`--tag bootstrap` is used; the first real release moves `latest` forward.
+Staged approval is only involved when you use `npm stage publish` (or a
+policy/trusted publisher that stages); a normal interactive `npm publish`
+publishes directly once processing finishes.
+
 To publish and trust several scaffolds in one pass (each publish may prompt for
 an OTP):
 

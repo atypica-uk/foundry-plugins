@@ -1,6 +1,6 @@
 {
   "name": "@atypica/foundry-plugin-opentelemetry",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "OpenTelemetry event exporter scaffold for @atypica/foundry",
   "type": "module",
   "license": "MIT",

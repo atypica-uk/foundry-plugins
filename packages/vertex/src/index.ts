@@ -1,107 +1,87 @@
+import { definePlugin, type FoundryPlugin, type ProviderRoute } from "@atypica/foundry";
+import { GoogleAuth } from "google-auth-library";
 import {
-  FoundryError,
-  definePlugin,
-  type FoundryPlugin,
-  type ProviderRoute,
-} from "@atypica/foundry";
+  resolveOptions,
+  type ResolvedVertexOptions,
+  type VertexOptions,
+} from "./options.js";
+import {
+  createTokenSource,
+  type VertexAuthClient,
+  type VertexTokenSource,
+} from "./token.js";
+
+export type { VertexOptions } from "./options.js";
+export type { VertexTokenSource } from "./token.js";
 
 const PLUGIN_ID = "atypica.vertex";
-const DEFAULT_PROVIDER_ID = "vertex";
-const DEFAULT_LOCATION = "global";
-const PROVIDER_ID_PATTERN = /^[a-zA-Z0-9._-]+$/;
-const PROJECT_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
-const LOCATION_PATTERN = /^[a-z][a-z0-9-]*$/;
 
-/** A host-side source for short-lived Vertex OAuth access tokens. */
-export interface VertexTokenSource {
-  getToken(context: { signal: AbortSignal }): Promise<{
-    token: string;
-    expiresAt?: Date;
-  }>;
+/** Injection seams for custom token clients; not needed by normal consumers. */
+export interface VertexDependencies {
+  /** Use this auth client factory instead of `google-auth-library` ADC. */
+  getClient?: () => Promise<VertexAuthClient>;
+  /** Clock override for token refresh tests. */
+  now?: () => number;
 }
 
-/** Options for the Google Vertex AI provider route. */
-export interface VertexOptions {
-  /** GCP project ID. */
-  project: string;
-  /** Vertex location such as `us-central1` or `global`; defaults to `global`. */
-  location?: string;
-  /** Provider ID used by the model policy; defaults to `vertex`. */
-  providerID?: string;
-  /** Host-side token source; application default credentials land in #138. */
-  getToken: VertexTokenSource["getToken"];
+function googleAuthClient(
+  options: ResolvedVertexOptions,
+): () => Promise<VertexAuthClient> {
+  const auth = new GoogleAuth({
+    scopes: [...options.scopes],
+    ...(options.keyFilename === undefined
+      ? {}
+      : { keyFilename: options.keyFilename }),
+  });
+  return async () => (await auth.getClient()) as VertexAuthClient;
 }
 
-function invalid(message: string): never {
-  throw new FoundryError({ code: "INVALID_DESCRIPTOR", message });
+function baseURL(location: string): string {
+  return location === "global"
+    ? "https://aiplatform.googleapis.com"
+    : `https://${location}-aiplatform.googleapis.com`;
 }
 
-function requiredString(name: string, value: unknown): string {
-  if (typeof value !== "string" || value.trim() === "") {
-    invalid(`vertex: ${name} must be a non-empty string`);
-  }
-  return value.trim();
-}
-
-function normalizeProject(value: unknown): string {
-  const project = requiredString("project", value);
-  if (!PROJECT_PATTERN.test(project)) {
-    invalid("vertex: project must be a GCP project ID");
-  }
-  return project;
-}
-
-function normalizeLocation(value: unknown): string {
-  const location = value === undefined ? DEFAULT_LOCATION : requiredString("location", value);
-  if (!LOCATION_PATTERN.test(location)) {
-    invalid(`vertex: invalid location "${location}"`);
-  }
-  return location;
-}
-
-function normalizeProviderID(value: unknown): string {
-  const providerID = value === undefined ? DEFAULT_PROVIDER_ID : requiredString("providerID", value);
-  if (!PROVIDER_ID_PATTERN.test(providerID)) {
-    invalid(`vertex: invalid providerID "${providerID}"`);
-  }
-  return providerID;
+function modelPaths(project: string, location: string): string[] {
+  const prefix = `/v1/projects/${project}/locations/${location}`;
+  return [
+    `${prefix}/publishers/*/models/*`,
+    `${prefix}/models/*`,
+    `${prefix}/endpoints/*`,
+  ];
 }
 
 /**
- * Creates the first-party Google Vertex AI provider-route plugin scaffold.
+ * Creates the first-party Google Vertex AI provider-route plugin.
  *
- * The scaffold registers the `vertex` route with a global or regional endpoint,
- * bearer auth, bounded Vertex model paths and the caller's token source.
- * Application default credentials, metadata-server discovery and the gated
- * integration test are tracked in
- * [issue #138](https://github.com/atypica-uk/foundry/issues/138).
+ * Registers the `vertex` route with a global or regional endpoint, bearer auth,
+ * the configured project/location and the caller's token source. By default the
+ * token source uses application default credentials (a credentials file,
+ * workload identity or the metadata server) with a cloud-platform scope and
+ * refreshes before expiry. A `getToken` override or injected auth client is
+ * available for tests and advanced hosts.
+ *
+ * Provider routes are isolated-only; embedded and client mode reject them.
  */
-export function vertex(options: VertexOptions): FoundryPlugin {
-  if (typeof options !== "object" || options === null) {
-    invalid("vertex: options must be an object");
-  }
-  const project = normalizeProject(options.project);
-  const location = normalizeLocation(options.location);
-  const providerID = normalizeProviderID(options.providerID);
-  if (typeof options.getToken !== "function") {
-    invalid("vertex: getToken must be a function");
-  }
-
-  const baseURL =
-    location === DEFAULT_LOCATION
-      ? "https://aiplatform.googleapis.com"
-      : `https://${location}-aiplatform.googleapis.com`;
+export function vertex(
+  options: VertexOptions = {},
+  dependencies: VertexDependencies = {},
+): FoundryPlugin {
+  const resolved = resolveOptions(options);
+  const tokenSource: VertexTokenSource =
+    resolved.getToken !== undefined
+      ? { getToken: resolved.getToken }
+      : createTokenSource(
+          dependencies.getClient ?? googleAuthClient(resolved),
+          dependencies.now === undefined ? {} : { now: dependencies.now },
+        );
 
   const route: ProviderRoute = {
-    providerID,
-    baseURL,
-    modelPaths: [
-      "/v1/projects/*/locations/*/publishers/*/models/*",
-      "/v1/projects/*/locations/*/models/*",
-      "/v1/projects/*/locations/*/endpoints/*",
-    ],
+    providerID: resolved.providerID,
+    baseURL: baseURL(resolved.location),
+    modelPaths: modelPaths(resolved.project, resolved.location),
     auth: { type: "bearer" },
-    credential: { getToken: options.getToken },
+    credential: tokenSource,
   };
 
   return definePlugin({

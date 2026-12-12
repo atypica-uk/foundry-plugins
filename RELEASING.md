@@ -1,0 +1,96 @@
+# Releasing
+
+Each plugin package is versioned and published independently. Release Please
+reads conventional commits and opens a release pull request; merging it makes
+the release workflow tag the package and publish it to npm through trusted
+publishing (OIDC), with provenance.
+
+## Versioning policy
+
+- **Independent versions.** A package's version only follows its own changes.
+  Tags are `<package-directory>-v<version>`, for example `http-get-v0.1.0`.
+  Release Please keeps one manifest entry per package.
+- **Peer range tracks the current core minor.** Every package declares
+  `@atypica/foundry` as a peer dependency and pins the range to the core minor
+  it was built against, currently `^0.2.3`. Core patch releases inside that
+  minor are compatible. A core **minor** release requires a plugin release that
+  raises the peer range; do not widen it silently.
+- **No `workspace:` dependencies in published manifests.** Depend on
+  `@atypica/foundry` as a peer and on vendor SDKs as normal dependencies. If a
+  future package needs another plugin at runtime, use a published version
+  range, not the workspace protocol.
+
+The npm client required for trusted publishing is bundled with Node 26
+(npm 11.5.1 or newer). The release workflow fails early if the runner npm is
+older.
+
+## Release flow
+
+1. Land conventional commits on `main`.
+2. Release Please opens or updates a release PR with the version bumps and
+   `CHANGELOG.md` files.
+3. Merge the release PR. The `Release` workflow creates the tags and publishes
+   only the packages listed in `paths_released`.
+4. To publish an existing tag manually, run the `Release` workflow with
+   `workflow_dispatch` and pass the tag (for example `http-get-v0.1.0`).
+
+The publish job skips a package version that already exists on npm, so a rerun
+after a partial failure is safe.
+
+`GITHUB_TOKEN`-created release PRs do not trigger CI. Either configure the
+`RELEASE_APP_ID` / `RELEASE_APP_PRIVATE_KEY` secrets with access to this
+repository, or accept the publish job's checks as the gate.
+
+## Bootstrap a new package
+
+npm requires a package to exist before a trusted publisher can be attached, so
+the first version is published manually.
+
+1. Make sure `package.json` has:
+   - `name` under the `@atypica` scope, `private` unset or `false`
+   - `repository.url` pointing at this repository and
+     `repository.directory` pointing at the package
+   - `publishConfig.access: "public"`, `engines.node`, `sideEffects: false`
+   - `main`, `types`, `exports` and a `files` list that includes `dist`
+   - `prepack` (build) and `prepublishOnly` (typecheck and test)
+2. Add the package path to `release-please-config.json` (with its component
+   name and changelog path) and `.release-please-manifest.json` at its current
+   version.
+3. Build, test and inspect the tarball:
+   ```sh
+   mise run install
+   mise run build
+   mise run pack-smoke
+   npm pack --dry-run
+   ```
+4. Publish the first version manually as an npm owner of the `atypica` org,
+   using a short-lived granular token or interactive 2FA:
+   ```sh
+   cd packages/<name>
+   npm publish --access public
+   ```
+   Revoke the token immediately afterwards.
+5. Configure the trusted publisher for that package (npm 11.10+ and account
+   2FA required):
+   ```sh
+   npm trust github @atypica/foundry-plugin-<name> \
+     --repo atypica-uk/foundry-plugins \
+     --file release.yml \
+     --environment npm \
+     --allow-publish
+   npm trust list @atypica/foundry-plugin-<name>
+   ```
+6. Add the package to the table in `README.md`.
+7. Prove the automation with a follow-up `fix:` commit: Release Please should
+   open a patch release, and merging it should publish through OIDC without an
+   `NPM_TOKEN`.
+8. For a package in the first-party set, add the install command to Foundry's
+   `docs/guide/plugins.md` and close the matching roadmap item (R6 for the
+   plugin publishing work).
+
+## Local checks
+
+`mise run pack-smoke` is the installability proof: it packs every public
+package, installs the tarball and the package's peer range into a clean project,
+typechecks an import, and imports the package at runtime. CI runs the same
+task.

@@ -1,0 +1,12 @@
+# Changelog
+
+## [0.1.0](https://github.com/atypica-uk/foundry-plugins/compare/vertex-v0.0.0...vertex-v0.1.0) (2026-12-12)
+
+
+### ⚠ BREAKING CHANGES
+
+* implement the Vertex AI provider plugin ([#12](https://github.com/atypica-uk/foundry-plugins/issues/12))
+
+### Features
+
+* implement the Vertex AI provider plugin ([#12](https://github.com/atypica-uk/foundry-plugins/issues/12)) ([dec3bb5](https://github.com/atypica-uk/foundry-plugins/commit/dec3bb53ea71466a23569b8721aea70dc3b34823))

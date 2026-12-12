@@ -1,6 +1,6 @@
 {
   "name": "@atypica/foundry-plugin-vertex",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Google Vertex AI provider route and ADC token source for @atypica/foundry",
   "type": "module",
   "license": "MIT",

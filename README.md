@@ -13,8 +13,11 @@ Each package lands with its own issue and carries a peer dependency on
 | Package | Extension kind | Issue |
 |---|---|---|
 | `@atypica/foundry-plugin-http-get` | Brokered tools | [#139](https://github.com/atypica-uk/foundry/issues/139) |
-| `@atypica/foundry-plugin-opentelemetry` | Event sinks | [#137](https://github.com/atypica-uk/foundry/issues/137) (planned) |
-| `@atypica/foundry-plugin-vertex` | Provider routes | [#138](https://github.com/atypica-uk/foundry/issues/138) (planned) |
+| `@atypica/foundry-plugin-opentelemetry` | Event sinks | [#137](https://github.com/atypica-uk/foundry/issues/137) (scaffold) |
+| `@atypica/foundry-plugin-vertex` | Provider routes | [#138](https://github.com/atypica-uk/foundry/issues/138) (scaffold) |
+
+Scaffold packages are published as `0.0.0` under the `bootstrap` dist-tag while
+their implementation lands. See [RELEASING.md](RELEASING.md).
 
 ```sh
 npm install @atypica/foundry-plugin-http-get

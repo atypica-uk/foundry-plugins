@@ -5,6 +5,20 @@ reads conventional commits and opens a release pull request; merging it makes
 the release workflow tag the package and publish it to npm through trusted
 publishing (OIDC), with provenance.
 
+## Toolchain
+
+Run npm commands through the repository toolchain:
+
+```sh
+mise exec -- npm publish --access public
+mise exec -- npm trust github ...
+```
+
+The system npm may be older than 11.15, which lacks `--allow-publish` and the
+trusted-publishing behaviour. `mise.toml` pins Node 26.14, whose npm is 11.21.3.
+Trusted publishing also requires the package to exist on npm before a trusted
+publisher can be attached.
+
 ## Versioning policy
 
 - **Independent versions.** A package's version only follows its own changes.
@@ -40,6 +54,34 @@ after a partial failure is safe.
 `GITHUB_TOKEN`-created release PRs do not trigger CI. Either configure the
 `RELEASE_APP_ID` / `RELEASE_APP_PRIVATE_KEY` secrets with access to this
 repository, or accept the publish job's checks as the gate.
+
+## Scaffold packages
+
+A package that has no implementation yet starts at `0.0.0` and is published
+under the `bootstrap` tag:
+
+```sh
+cd packages/<name>
+mise exec -- npm publish --access public --tag bootstrap
+```
+
+Then bootstrap its trusted publisher as in the checklist below. The first real
+implementation must land as a breaking `feat!:` change, so Release Please bumps
+`0.0.0` to `0.1.0` and publishes it to `latest`.
+
+To publish and trust several scaffolds in one pass (each publish may prompt for
+an OTP):
+
+```sh
+for pkg in opentelemetry vertex; do
+  (cd "packages/$pkg" && mise exec -- npm publish --access public --tag bootstrap)
+  mise exec -- npm trust github "@atypica/foundry-plugin-$pkg" \
+    --repo atypica-uk/foundry-plugins \
+    --file release.yml \
+    --environment npm \
+    --allow-publish -y
+done
+```
 
 ## Bootstrap a new package
 

@@ -1,3 +1,5 @@
 {
-  "packages/http-get": "0.1.1"
+  "packages/http-get": "0.1.1",
+  "packages/opentelemetry": "0.0.0",
+  "packages/vertex": "0.0.0"
 }

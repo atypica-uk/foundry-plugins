@@ -17,9 +17,8 @@ Each package lands with its own issue and carries a peer dependency on
 | `@atypica/foundry-plugin-opentelemetry` | Event sinks | [#137](https://github.com/atypica-uk/foundry/issues/137) |
 | `@atypica/foundry-plugin-vertex` | Provider routes | [#138](https://github.com/atypica-uk/foundry/issues/138) |
 
-The first three packages are published; `@atypica/foundry-plugin-github` follows
-the new-package bootstrap flow. See [RELEASING.md](RELEASING.md) for the
-versioning policy and the bootstrap steps.
+All four packages are published. See [RELEASING.md](RELEASING.md) for the
+versioning policy and the bootstrap steps for a new package.
 
 ```sh
 npm install @atypica/foundry-plugin-http-get

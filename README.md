@@ -12,12 +12,14 @@ Each package lands with its own issue and carries a peer dependency on
 
 | Package | Extension kind | Issue |
 |---|---|---|
+| `@atypica/foundry-plugin-github` | Brokered tools | [#183](https://github.com/atypica-uk/foundry/issues/183) |
 | `@atypica/foundry-plugin-http-get` | Brokered tools | [#139](https://github.com/atypica-uk/foundry/issues/139) |
 | `@atypica/foundry-plugin-opentelemetry` | Event sinks | [#137](https://github.com/atypica-uk/foundry/issues/137) |
 | `@atypica/foundry-plugin-vertex` | Provider routes | [#138](https://github.com/atypica-uk/foundry/issues/138) |
 
-All three packages are published. See [RELEASING.md](RELEASING.md) for the
-versioning policy and the bootstrap steps for a new package.
+The first three packages are published; `@atypica/foundry-plugin-github` follows
+the new-package bootstrap flow. See [RELEASING.md](RELEASING.md) for the
+versioning policy and the bootstrap steps.
 
 ```sh
 npm install @atypica/foundry-plugin-http-get

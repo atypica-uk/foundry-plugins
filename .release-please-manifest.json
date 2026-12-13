@@ -1,6 +1,6 @@
 {
-  "packages/github": "0.0.0",
-  "packages/http-get": "0.1.1",
+  "packages/github": "0.1.0",
+  "packages/http-get": "0.1.0",
   "packages/opentelemetry": "0.1.0",
-  "packages/vertex": "0.1.1"
+  "packages/vertex": "0.1.0"
 }

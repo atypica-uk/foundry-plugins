@@ -1,6 +1,6 @@
 {
   "name": "@atypica/foundry-plugin-github",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Host-side GitHub REST brokered tools with read-only defaults for @atypica/foundry",
   "type": "module",
   "license": "MIT",

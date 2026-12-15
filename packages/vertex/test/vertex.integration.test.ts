@@ -9,7 +9,7 @@
  *   FOUNDRY_VERTEX_INTEGRATION=1
  *   FOUNDRY_VERTEX_PROJECT=my-project
  *   FOUNDRY_VERTEX_LOCATION=us-central1
- *   FOUNDRY_VERTEX_MODEL=gemini-2.5-flash
+ *   FOUNDRY_VERTEX_MODEL=gemini-3.6-flash
  *   FOUNDRY_VERTEX_RUN=1
  *   mise exec -- pnpm --filter @atypica/foundry-plugin-vertex test
  */

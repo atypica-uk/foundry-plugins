@@ -37,7 +37,7 @@ export default defineConfig({
 | `keyFilename` | Service-account key file for ADC | application default credentials |
 | `scopes` | OAuth scopes for the token source | `https://www.googleapis.com/auth/cloud-platform` |
 | `getToken` | Host-side token source override | ADC |
-| `canonical` | OpenCode catalog provider id inherited for model metadata | `googleVertex` |
+| `canonical` | OpenCode catalog provider id inherited for model metadata | `google-vertex` |
 | `models` | Explicit model metadata overrides | canonical catalog |
 
 Application default credentials are resolved by `google-auth-library`: a
@@ -53,10 +53,11 @@ key.
   `https://<location>-aiplatform.googleapis.com`.
 - The model paths are scoped to the configured project and location:
   `/v1/projects/<project>/locations/<location>/publishers/*/models/*`,
-  `/models/*` and `/endpoints/*`.
+  `/models/*`, `/endpoints/*` and
+  `/v1beta1/projects/<project>/locations/<location>/publishers/*/models/*`.
 - Bearer auth is used; the token never enters the agent container, the generated
   OpenCode config or an event stream.
-- The route sets `canonical: "googleVertex"` so the generated config inherits
+- The route sets `canonical: "google-vertex"` so the generated config inherits
   OpenCode's bundled Vertex model limits, pricing and capabilities. Pass
   `models` to override individual models, or `canonical: false` with explicit
   `models` metadata to avoid the bundled catalog entirely. Core requires
@@ -84,7 +85,7 @@ test needs a GCP project and application default credentials:
 FOUNDRY_VERTEX_INTEGRATION=1 \
 FOUNDRY_VERTEX_PROJECT=my-project \
 FOUNDRY_VERTEX_LOCATION=us-central1 \
-FOUNDRY_VERTEX_MODEL=gemini-2.5-flash \
+FOUNDRY_VERTEX_MODEL=gemini-3.6-flash \
 mise exec -- pnpm --filter @atypica/foundry-plugin-vertex test
 ```
 

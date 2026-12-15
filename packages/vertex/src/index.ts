@@ -44,10 +44,12 @@ function baseURL(location: string): string {
 
 function modelPaths(project: string, location: string): string[] {
   const prefix = `/v1/projects/${project}/locations/${location}`;
+  const geminiPrefix = `/v1beta1/projects/${project}/locations/${location}`;
   return [
     `${prefix}/publishers/*/models/*`,
     `${prefix}/models/*`,
     `${prefix}/endpoints/*`,
+    `${geminiPrefix}/publishers/*/models/*`,
   ];
 }
 
@@ -56,7 +58,7 @@ function modelPaths(project: string, location: string): string[] {
  *
  * Registers the `vertex` route with a global or regional endpoint, bearer auth,
  * the configured project/location and the caller's token source. By default the
- * route inherits OpenCode's `googleVertex` catalog metadata; pass `models` to
+ * route inherits OpenCode's `google-vertex` catalog metadata; pass `models` to
  * override individual models or `canonical: false` to require explicit
  * metadata. By default the token source uses application default credentials
  * (a credentials file, workload identity or the metadata server) with a

@@ -37,6 +37,9 @@ describe("vertex options", () => {
     expect(plugin.providerRoutes?.[0]?.modelPaths).toContain(
       "/v1/projects/my-project/locations/global/publishers/*/models/*",
     );
+    expect(plugin.providerRoutes?.[0]?.modelPaths).toContain(
+      "/v1beta1/projects/my-project/locations/global/publishers/*/models/*",
+    );
   });
 
   it("passes explicit model metadata and can disable the canonical catalog", () => {

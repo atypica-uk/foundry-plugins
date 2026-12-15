@@ -53,7 +53,8 @@ key.
   `https://<location>-aiplatform.googleapis.com`.
 - The model paths are scoped to the configured project and location:
   `/v1/projects/<project>/locations/<location>/publishers/*/models/*`,
-  `/models/*` and `/endpoints/*`.
+  `/models/*`, `/endpoints/*` and
+  `/v1beta1/projects/<project>/locations/<location>/publishers/*/models/*`.
 - Bearer auth is used; the token never enters the agent container, the generated
   OpenCode config or an event stream.
 - The route sets `canonical: "google-vertex"` so the generated config inherits
@@ -84,7 +85,7 @@ test needs a GCP project and application default credentials:
 FOUNDRY_VERTEX_INTEGRATION=1 \
 FOUNDRY_VERTEX_PROJECT=my-project \
 FOUNDRY_VERTEX_LOCATION=us-central1 \
-FOUNDRY_VERTEX_MODEL=gemini-2.5-flash \
+FOUNDRY_VERTEX_MODEL=gemini-3.6-flash \
 mise exec -- pnpm --filter @atypica/foundry-plugin-vertex test
 ```
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.2](https://github.com/atypica-uk/foundry-plugins/compare/vertex-v0.1.1...vertex-v0.1.2) (2026-12-15)
+
+
+### Bug Fixes
+
+* **vertex:** use google-vertex canonical id and allow v1beta1 paths ([#19](https://github.com/atypica-uk/foundry-plugins/issues/19)) ([92ec82f](https://github.com/atypica-uk/foundry-plugins/commit/92ec82f2ff8f26526cc8d578188fff8e7992c20b))
+
 ## [0.1.1](https://github.com/atypica-uk/foundry-plugins/compare/vertex-v0.1.0...vertex-v0.1.1) (2026-12-12)
 
 

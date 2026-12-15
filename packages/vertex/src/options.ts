@@ -3,7 +3,7 @@ import type { VertexTokenSource } from "./token.js";
 
 const DEFAULT_PROVIDER_ID = "vertex";
 const DEFAULT_LOCATION = "global";
-const DEFAULT_CANONICAL = "googleVertex";
+const DEFAULT_CANONICAL = "google-vertex";
 const DEFAULT_SCOPES = ["https://www.googleapis.com/auth/cloud-platform"] as const;
 const PROVIDER_ID_PATTERN = /^[a-zA-Z0-9._-]+$/;
 const PROJECT_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
@@ -25,7 +25,7 @@ export interface VertexOptions {
   getToken?: VertexTokenSource["getToken"];
   /**
    * OpenCode catalog provider id to inherit model metadata from. Defaults to
-   * `googleVertex`. Set `false` to require explicit `models` metadata.
+   * `google-vertex`. Set `false` to require explicit `models` metadata.
    */
   canonical?: string | false;
   /** Explicit model metadata, merged over the canonical catalog by model id. */

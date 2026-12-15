@@ -37,7 +37,7 @@ export default defineConfig({
 | `keyFilename` | Service-account key file for ADC | application default credentials |
 | `scopes` | OAuth scopes for the token source | `https://www.googleapis.com/auth/cloud-platform` |
 | `getToken` | Host-side token source override | ADC |
-| `canonical` | OpenCode catalog provider id inherited for model metadata | `googleVertex` |
+| `canonical` | OpenCode catalog provider id inherited for model metadata | `google-vertex` |
 | `models` | Explicit model metadata overrides | canonical catalog |
 
 Application default credentials are resolved by `google-auth-library`: a
@@ -56,7 +56,7 @@ key.
   `/models/*` and `/endpoints/*`.
 - Bearer auth is used; the token never enters the agent container, the generated
   OpenCode config or an event stream.
-- The route sets `canonical: "googleVertex"` so the generated config inherits
+- The route sets `canonical: "google-vertex"` so the generated config inherits
   OpenCode's bundled Vertex model limits, pricing and capabilities. Pass
   `models` to override individual models, or `canonical: false` with explicit
   `models` metadata to avoid the bundled catalog entirely. Core requires

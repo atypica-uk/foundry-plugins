@@ -32,7 +32,7 @@ describe("vertex options", () => {
       "https://aiplatform.googleapis.com",
     );
     expect(plugin.providerRoutes?.[0]?.auth).toEqual({ type: "bearer" });
-    expect(plugin.providerRoutes?.[0]?.canonical).toBe("googleVertex");
+    expect(plugin.providerRoutes?.[0]?.canonical).toBe("google-vertex");
     expect(plugin.providerRoutes?.[0]?.models).toBeUndefined();
     expect(plugin.providerRoutes?.[0]?.modelPaths).toContain(
       "/v1/projects/my-project/locations/global/publishers/*/models/*",
@@ -48,7 +48,7 @@ describe("vertex options", () => {
       },
     ];
     expect(route({ models })).toMatchObject({
-      canonical: "googleVertex",
+      canonical: "google-vertex",
       models,
     });
 

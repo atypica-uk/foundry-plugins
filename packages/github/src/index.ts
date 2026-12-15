@@ -12,6 +12,7 @@ import {
   resolveOptions,
   type GithubAuditEntry,
   type GithubOptions,
+  type GithubPolicyRequest,
   type GithubWriteRequest,
   type ResolvedGithubOptions,
 } from "./options.js";
@@ -26,6 +27,7 @@ import {
 export type {
   GithubAuditEntry,
   GithubOptions,
+  GithubPolicyRequest,
   GithubWriteOperation,
   GithubWriteRequest,
 } from "./options.js";
@@ -165,22 +167,48 @@ function writeMethods(options: ResolvedGithubOptions): string[] {
   return [...methods];
 }
 
-function audit(options: ResolvedGithubOptions, entry: GithubAuditEntry): void {
+function audit(
+  options: ResolvedGithubOptions,
+  context: BrokeredToolContext,
+  entry: Omit<GithubAuditEntry, "runID" | "sessionID" | "agentID" | "callID">,
+): void {
   if (options.audit === undefined) return;
   try {
-    options.audit(entry);
+    options.audit({
+      runID: context.runID,
+      sessionID: context.sessionID,
+      agentID: context.agentID,
+      callID: context.callID,
+      ...entry,
+    });
   } catch {
     // Auditing never fails a call.
+  }
+}
+
+type PolicyDecision = "allow" | "deny" | "error" | "unconfigured";
+
+async function evaluatePolicy(
+  options: ResolvedGithubOptions,
+  request: GithubPolicyRequest,
+  context: BrokeredToolContext,
+): Promise<PolicyDecision> {
+  if (options.policy === undefined) return "unconfigured";
+  try {
+    return (await options.policy(request, context)) === true ? "allow" : "deny";
+  } catch {
+    return "error";
   }
 }
 
 async function authorizeWrite(
   options: ResolvedGithubOptions,
   request: GithubWriteRequest,
+  context: BrokeredToolContext,
 ): Promise<boolean> {
   if (options.writes.authorize === undefined) return true;
   try {
-    return (await options.writes.authorize(request)) !== false;
+    return (await options.writes.authorize(request, context)) !== false;
   } catch {
     return false;
   }
@@ -245,10 +273,22 @@ export function github(
       }
 
       let operation: GithubWriteRequest["operation"] | undefined;
+      let policyRequest: GithubPolicyRequest;
+      let writeRequest: GithubWriteRequest | undefined;
       if (parsed.method === "GET") {
-        if (classifyRead(parsed.path) === undefined) {
+        const read = classifyRead(parsed.path);
+        if (read === undefined) {
           return failure(`github_api path is not allowed for reads: ${parsed.path}`);
         }
+        policyRequest = {
+          method: "GET",
+          path: parsed.path,
+          query: parsed.query,
+          ...(read.owner === undefined ? {} : { owner: read.owner }),
+          ...(read.repo === undefined ? {} : { repo: read.repo }),
+          ...(read.number === undefined ? {} : { number: read.number }),
+          summary: `read ${parsed.path}`,
+        };
       } else {
         const write = classifyWrite(parsed.method, parsed.path);
         if (write === undefined) {
@@ -257,7 +297,7 @@ export function github(
           );
         }
         if (!resolved.writes.allow.has(write.operation)) {
-          audit(resolved, {
+          audit(resolved, context, {
             method: parsed.method,
             path: parsed.path,
             operation: write.operation,
@@ -269,7 +309,7 @@ export function github(
             `github_api write operation "${write.operation}" is disabled; enable it in writes.allow`,
           );
         }
-        const writeRequest: GithubWriteRequest = {
+        writeRequest = {
           operation: write.operation,
           method: parsed.method as GithubWriteRequest["method"],
           path: parsed.path,
@@ -280,18 +320,43 @@ export function github(
           ...(write.number === undefined ? {} : { number: write.number }),
           summary: writeSummary(write.operation, write),
         };
-        if (!(await authorizeWrite(resolved, writeRequest))) {
-          audit(resolved, {
+        policyRequest = writeRequest;
+        operation = write.operation;
+      }
+
+      const policyDecision = await evaluatePolicy(resolved, policyRequest, context);
+      if (policyDecision === "deny" || policyDecision === "error") {
+        audit(resolved, context, {
+          method: parsed.method,
+          path: parsed.path,
+          ...(operation === undefined ? {} : { operation }),
+          durationMs: Date.now() - started,
+          ...(operation === undefined ? {} : { authorized: false }),
+          policy: policyDecision,
+          error: policyDecision === "error" ? "policy error" : "policy denied",
+        });
+        return failure(
+          policyDecision === "error"
+            ? "github_api request policy check failed"
+            : "github_api request denied by policy",
+        );
+      }
+      const policyAudit =
+        policyDecision === "unconfigured" ? {} : { policy: policyDecision };
+
+      if (writeRequest !== undefined) {
+        if (!(await authorizeWrite(resolved, writeRequest, context))) {
+          audit(resolved, context, {
             method: parsed.method,
             path: parsed.path,
-            operation: write.operation,
+            operation: writeRequest.operation,
             durationMs: Date.now() - started,
             authorized: false,
+            ...policyAudit,
             error: "write denied by authorize",
           });
           return failure(`github_api write denied by the authorization callback`);
         }
-        operation = write.operation;
       }
 
       const result = await client.request(
@@ -305,13 +370,14 @@ export function github(
         (status) => context.progress(status),
       );
 
-      audit(resolved, {
+      audit(resolved, context, {
         method: parsed.method,
         path: parsed.path,
         durationMs: result.durationMs,
         ...(result.status === undefined ? {} : { status: result.status }),
         ...(operation === undefined ? {} : { operation }),
         ...(operation === undefined ? {} : { authorized: true }),
+        ...policyAudit,
         requestBytes:
           parsed.body === undefined ? 0 : Buffer.byteLength(JSON.stringify(parsed.body)),
         ...(result.responseBytes === undefined

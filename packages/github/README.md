@@ -100,14 +100,46 @@ Writes are disabled unless the operation is named in `writes.allow`:
 | `set_labels` | `PUT /repos/{owner}/{repo}/issues/{n}/labels` |
 | `remove_label` | `DELETE /repos/{owner}/{repo}/issues/{n}/labels/{name}` |
 
-`authorize(request)` runs before an enabled write and can deny it by returning
-`false` or throwing. The request contains the operation, method, path, query,
-body, repository coordinates and a short summary. The plugin never logs the
-body.
+`authorize(request, context)` runs before an enabled write and can deny it by
+returning `false` or throwing. The request contains the operation, method,
+path, query, body, repository coordinates and a short summary; `context` is the
+Foundry `BrokeredToolContext` (`agentID`, `sessionID`, `runID`, `callID`,
+`signal`). The plugin never logs the body.
 
-`audit(entry)` receives the method, path, status, duration, operation,
-authorization decision, request/response bytes and a short error label. It never
-receives the token or the request/response bodies. Audit failures are swallowed.
+`audit(entry)` receives run/session/agent/call attribution, the method, path,
+status, duration, operation, authorization decision, policy decision,
+request/response bytes and a short error label. It never receives the token or
+the request/response bodies. Audit failures are swallowed.
+
+## Per-agent policy
+
+Add `policy(request, context)` to narrow the fixed read path allowlist per agent
+or stage and to gate writes in one place:
+
+```ts
+github({
+  token: GITHUB_TOKEN,
+  policy(request, context) {
+    if (context.agentID === "assay-summarizer") return false;
+    return request.owner === "acme" && request.repo === "app";
+  },
+  audit(entry) {
+    // entry.agentID, runID, sessionID and callID attribute the call.
+  },
+});
+```
+
+`policy` runs for every read and write after input, path, method and write
+allowlist validation, before `writes.authorize` and before any upstream fetch.
+It receives the same request shape as `writes.authorize` (method, canonical
+path, query, optional body, parsed repository coordinates, write operation when
+applicable, short summary) plus the `BrokeredToolContext`. Return `true` to
+allow; any other return value or a thrown error denies fail-closed as a tool
+error (`github_api request denied by policy` or `github_api request policy check
+failed`) without contacting GitHub. A denied call is audited with
+`policy: "deny"` or `policy: "error"`; an allowed call records
+`policy: "allow"`. The global path allowlist, fixed `api.github.com` origin,
+bounds and token redaction still apply.
 
 ## Token sources
 
@@ -142,6 +174,8 @@ tool output, progress or audit entries.
   denials are tool errors, never crashes.
 - `egress` declares `api.github.com` and only the write methods enabled by
   `writes.allow`. It is declarative; the handler is trusted host code.
+- A configured `policy` callback is fail-closed: only an exact `true` allows
+  the call, and throws or non-boolean returns deny before any fetch.
 
 ## Security
 

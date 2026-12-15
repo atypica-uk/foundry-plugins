@@ -20,6 +20,46 @@ const MAX_REDIRECTS = 10;
 const USER_AGENT = "@atypica/foundry-plugin-http-get";
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
+/** A request presented to the optional policy callback for each hop. */
+export interface HttpGetRequest {
+  /** The normalized URL for this hop. */
+  url: string;
+  /** The lowercase hostname for this hop. */
+  host: string;
+  /** The HTTP method for this hop. */
+  method: "GET" | "HEAD";
+}
+
+/** One completed call, for host-side auditing. */
+export interface HttpGetAuditEntry {
+  /** The host run that invoked the tool. */
+  runID: string;
+  /** The OpenCode session that invoked the tool. */
+  sessionID: string;
+  /** The agent descriptor resolved for the session. */
+  agentID: string;
+  /** The unique tool call id. */
+  callID: string;
+  /** The HTTP method of the final hop. */
+  method: "GET" | "HEAD";
+  /** The URL of the final hop. */
+  url: string;
+  /** The lowercase hostname of the final hop. */
+  host: string;
+  /** The final response status, when a response was received. */
+  status?: number;
+  /** Total call duration in milliseconds. */
+  durationMs: number;
+  /** Response body bytes, when a body was read. */
+  responseBytes?: number;
+  /** Number of redirects followed. */
+  redirects: number;
+  /** Whether the final hop was authorized when a policy callback is configured. */
+  authorized?: boolean;
+  /** A short failure label; never response bodies. */
+  error?: string;
+}
+
 /** Options for the allowlisted HTTP GET/HEAD brokered tool. */
 export interface HttpGetOptions {
   /** Exact hostnames the tool may fetch; wildcards are not supported. */
@@ -32,6 +72,17 @@ export interface HttpGetOptions {
   maxRedirects?: number;
   /** The outgoing User-Agent; defaults to the package name. */
   userAgent?: string;
+  /**
+   * Optional per-hop policy evaluated after the exact host allowlist and
+   * before DNS lookup or fetch. Redirect hops are checked again. Return `true`
+   * to allow; any other return or a throw denies.
+   */
+  authorize?: (
+    request: HttpGetRequest,
+    context: BrokeredToolContext,
+  ) => boolean | Promise<boolean>;
+  /** Optional host-side audit sink; errors are swallowed. */
+  audit?: (entry: HttpGetAuditEntry) => void;
 }
 
 /** Test seams for DNS and fetch; not part of the public plugin configuration. */
@@ -48,6 +99,22 @@ interface ResolvedOptions {
   maxBytes: number;
   maxRedirects: number;
   userAgent: string;
+  authorize?: (
+    request: HttpGetRequest,
+    context: BrokeredToolContext,
+  ) => boolean | Promise<boolean>;
+  audit?: (entry: HttpGetAuditEntry) => void;
+}
+
+interface HttpTrace {
+  method: "GET" | "HEAD";
+  url: string;
+  host: string;
+  status?: number;
+  responseBytes?: number;
+  redirects: number;
+  authorized?: boolean;
+  error?: string;
 }
 
 interface ParsedInput {
@@ -143,7 +210,21 @@ function normalizeOptions(options: HttpGetOptions): ResolvedOptions {
     }
     userAgent = options.userAgent;
   }
-  return { hosts, timeoutMs, maxBytes, maxRedirects, userAgent };
+  if (options.authorize !== undefined && typeof options.authorize !== "function") {
+    invalid("http-get: authorize must be a function");
+  }
+  if (options.audit !== undefined && typeof options.audit !== "function") {
+    invalid("http-get: audit must be a function");
+  }
+  return {
+    hosts,
+    timeoutMs,
+    maxBytes,
+    maxRedirects,
+    userAgent,
+    ...(options.authorize === undefined ? {} : { authorize: options.authorize }),
+    ...(options.audit === undefined ? {} : { audit: options.audit }),
+  };
 }
 
 function parseInput(value: unknown): ParsedInput {
@@ -331,16 +412,47 @@ async function fetchText(
   deps: Required<Pick<HttpGetDependencies, "fetch" | "lookup">>,
   signal: AbortSignal,
   progress: (status: string) => void,
+  context: BrokeredToolContext,
+  trace: HttpTrace,
 ): Promise<ToolResult> {
   let url = parsed.url;
   let method = parsed.method;
 
   for (let redirects = 0; ; redirects += 1) {
     const host = hostOf(url);
+    trace.method = method;
+    trace.url = url.href;
+    trace.host = host;
+    trace.authorized = undefined;
+    trace.status = undefined;
+    trace.responseBytes = undefined;
     if (!options.hosts.has(host)) {
+      if (options.authorize !== undefined) trace.authorized = false;
+      trace.error = "host not allowlisted";
       return failure(`http_get host is not allowlisted: ${host}`);
     }
-    await assertPublicHost(host, deps.lookup);
+    if (options.authorize !== undefined) {
+      let allowed: boolean;
+      try {
+        allowed =
+          (await options.authorize({ url: url.href, host, method }, context)) === true;
+      } catch {
+        trace.authorized = false;
+        trace.error = "policy error";
+        return failure("http_get request policy check failed");
+      }
+      trace.authorized = allowed;
+      if (!allowed) {
+        trace.error = "policy denied";
+        return failure("http_get request denied by policy");
+      }
+    }
+    try {
+      await assertPublicHost(host, deps.lookup);
+    } catch (error) {
+      trace.error = "private or unresolvable address";
+      throw error;
+    }
     progress(`fetching ${url.href}`);
 
     let response: Response;
@@ -356,34 +468,41 @@ async function fetchText(
       });
     } catch (error) {
       if (signal.aborted) throw error;
+      trace.error = "request failed";
       return failure(
         `http_get request failed: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
+    trace.status = response.status;
 
     if (REDIRECT_STATUSES.has(response.status)) {
       const location = response.headers.get("location");
       await response.body?.cancel().catch(() => undefined);
       if (location === null) {
+        trace.error = "redirect without location";
         return failure(`http_get received HTTP ${response.status} without a Location`);
       }
       if (redirects >= options.maxRedirects) {
+        trace.error = "too many redirects";
         return failure(`http_get exceeded ${options.maxRedirects} redirects`);
       }
       let next: URL;
       try {
         next = new URL(location, url);
       } catch {
+        trace.error = "invalid redirect";
         return failure(`http_get redirect location is invalid: ${location}`);
       }
       try {
         assertRemoteURL(next);
       } catch (error) {
+        trace.error = "redirect not allowed";
         return failure(
           `http_get redirect is not allowed: ${error instanceof Error ? error.message : String(error)}`,
         );
       }
       if (response.status === 303) method = "GET";
+      trace.redirects = redirects + 1;
       url = next;
       continue;
     }
@@ -391,14 +510,17 @@ async function fetchText(
     const contentType = response.headers.get("content-type") ?? "";
     const status = `HTTP ${response.status} ${response.statusText}`.trim();
     if (response.status < 200 || response.status >= 300) {
+      trace.error = `HTTP ${response.status}`;
       if (!isTextual(contentType)) return failure(status);
       const body = await readBounded(response, options.maxBytes);
       if (!body.ok) return failure(`${status}; ${body.message}`);
+      trace.responseBytes = body.bytes;
       return failure(body.text === "" ? status : `${status}\n\n${body.text}`);
     }
 
     if (method === "HEAD") {
       await response.body?.cancel().catch(() => undefined);
+      trace.responseBytes = 0;
       return {
         content: [
           status,
@@ -411,12 +533,17 @@ async function fetchText(
 
     if (!isTextual(contentType)) {
       await response.body?.cancel().catch(() => undefined);
+      trace.error = "non-text response";
       return failure(
         `http_get refused non-text response: ${contentType || "(missing content-type)"}`,
       );
     }
     const body = await readBounded(response, options.maxBytes);
-    if (!body.ok) return failure(body.message);
+    if (!body.ok) {
+      trace.error = body.message;
+      return failure(body.message);
+    }
+    trace.responseBytes = body.bytes;
     return { content: body.text };
   }
 }
@@ -475,6 +602,13 @@ export function httpGet(
         return failure(error instanceof Error ? error.message : String(error));
       }
 
+      const started = Date.now();
+      const trace: HttpTrace = {
+        method: parsed.method,
+        url: parsed.url.href,
+        host: hostOf(parsed.url),
+        redirects: 0,
+      };
       const controller = new AbortController();
       let timedOut = false;
       const timer = setTimeout(() => {
@@ -485,24 +619,64 @@ export function httpGet(
       if (context.signal.aborted) controller.abort();
       else context.signal.addEventListener("abort", onAbort, { once: true });
 
+      let result: ToolResult;
       try {
-        return await fetchText(
+        result = await fetchText(
           parsed,
           resolved,
           deps,
           controller.signal,
           (status) => context.progress(status),
+          context,
+          trace,
         );
       } catch (error) {
-        if (timedOut) return failure(`http_get timed out after ${resolved.timeoutMs}ms`);
-        if (context.signal.aborted) return failure("http_get was cancelled");
-        return failure(
-          `http_get failed: ${error instanceof Error ? error.message : String(error)}`,
-        );
+        if (timedOut) {
+          trace.error = "timeout";
+          result = failure(`http_get timed out after ${resolved.timeoutMs}ms`);
+        } else if (context.signal.aborted) {
+          trace.error = "cancelled";
+          result = failure("http_get was cancelled");
+        } else {
+          trace.error ??= "request failed";
+          result = failure(
+            `http_get failed: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
       } finally {
         clearTimeout(timer);
         context.signal.removeEventListener("abort", onAbort);
       }
+
+      if (result.isError === true && trace.error === undefined) {
+        trace.error = "request failed";
+      }
+      if (resolved.audit !== undefined) {
+        try {
+          resolved.audit({
+            runID: context.runID,
+            sessionID: context.sessionID,
+            agentID: context.agentID,
+            callID: context.callID,
+            method: trace.method,
+            url: trace.url,
+            host: trace.host,
+            durationMs: Date.now() - started,
+            redirects: trace.redirects,
+            ...(trace.status === undefined ? {} : { status: trace.status }),
+            ...(trace.responseBytes === undefined
+              ? {}
+              : { responseBytes: trace.responseBytes }),
+            ...(trace.authorized === undefined
+              ? {}
+              : { authorized: trace.authorized }),
+            ...(trace.error === undefined ? {} : { error: trace.error }),
+          });
+        } catch {
+          // Auditing never fails a call.
+        }
+      }
+      return result;
     },
   };
 

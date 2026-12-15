@@ -5,6 +5,7 @@ import {
   type GithubAuditEntry,
   type GithubDependencies,
   type GithubOptions,
+  type GithubPolicyRequest,
   type GithubWriteRequest,
 } from "../src/index";
 
@@ -23,7 +24,7 @@ function tool(
   return definition;
 }
 
-function context() {
+function context(overrides: Record<string, unknown> = {}) {
   return {
     signal: new AbortController().signal,
     runID: "run",
@@ -31,6 +32,7 @@ function context() {
     agentID: "agent",
     callID: "call",
     progress: () => undefined,
+    ...overrides,
   };
 }
 
@@ -99,6 +101,7 @@ describe("github options", () => {
       { token: TOKEN, maxBytes: 1024 * 1024 + 1 },
       { token: TOKEN, userAgent: "" },
       { token: TOKEN, audit: "nope" },
+      { token: TOKEN, policy: "nope" },
       { token: TOKEN, writes: { allow: [] } },
       { token: TOKEN, writes: { allow: ["unknown"] } },
       { token: TOKEN, writes: { allow: ["create_issue"], authorize: "nope" } },
@@ -144,6 +147,10 @@ describe("github_api reads", () => {
     expect(headers.get("content-type")).toBeNull();
     expect(audit).toEqual([
       expect.objectContaining({
+        runID: "run",
+        sessionID: "ses",
+        agentID: "agent",
+        callID: "call",
         method: "GET",
         path: "/repos/acme/app",
         status: 200,
@@ -152,6 +159,106 @@ describe("github_api reads", () => {
       }),
     ]);
     expect(JSON.stringify(audit)).not.toContain(TOKEN);
+  });
+
+  it("applies a context-aware read policy and denies before fetching", async () => {
+    const calls: Array<{
+      request: GithubPolicyRequest;
+      context: ReturnType<typeof context>;
+    }> = [];
+    const fetch = mockFetch(async () => jsonResponse({ ok: true }));
+    const audit: GithubAuditEntry[] = [];
+    const definition = tool(
+      {
+        policy: async (request, brokerContext) => {
+          calls.push({ request, context: brokerContext as ReturnType<typeof context> });
+          return request.owner === "acme" && request.path.startsWith("/repos/acme/app");
+        },
+        audit: (entry) => audit.push(entry),
+      },
+      { fetch },
+    );
+    const ctx = context({
+      runID: "run-7",
+      sessionID: "ses-8",
+      agentID: "assay-finder",
+      callID: "call-9",
+    });
+
+    const allowed = await definition.execute(
+      {
+        method: "GET",
+        path: "/repos/acme/app/pulls/12/files",
+        query: { per_page: 10 },
+      },
+      ctx,
+    );
+    expect(allowed.isError).toBeUndefined();
+    expect(calls[0]?.request).toMatchObject({
+      method: "GET",
+      path: "/repos/acme/app/pulls/12/files",
+      query: { per_page: "10" },
+      owner: "acme",
+      repo: "app",
+      number: 12,
+      summary: "read /repos/acme/app/pulls/12/files",
+    });
+    expect(calls[0]?.context).toBe(ctx);
+    expect(calls[0]?.context.agentID).toBe("assay-finder");
+    expect(calls[0]?.context.callID).toBe("call-9");
+    expect(audit[0]).toMatchObject({
+      runID: "run-7",
+      sessionID: "ses-8",
+      agentID: "assay-finder",
+      callID: "call-9",
+      policy: "allow",
+      status: 200,
+    });
+
+    const denied = await definition.execute(
+      { method: "GET", path: "/repos/other/app" },
+      ctx,
+    );
+    expect(denied.isError).toBe(true);
+    expect(denied.content).toContain("denied by policy");
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(calls).toHaveLength(2);
+    expect(audit[1]).toMatchObject({
+      runID: "run-7",
+      sessionID: "ses-8",
+      agentID: "assay-finder",
+      callID: "call-9",
+      policy: "deny",
+      error: "policy denied",
+    });
+    expect(audit[1]?.status).toBeUndefined();
+  });
+
+  it("fails closed when the policy callback throws", async () => {
+    const fetch = vi.fn();
+    const audit: GithubAuditEntry[] = [];
+    const result = await tool(
+      {
+        policy: async () => {
+          throw new Error(`secret ${TOKEN}`);
+        },
+        audit: (entry) => audit.push(entry),
+      },
+      { fetch },
+    ).execute(
+      { method: "GET", path: "/repos/acme/app" },
+      context({ agentID: "assay-verifier" }),
+    );
+
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain("policy check failed");
+    expect(result.content).not.toContain(TOKEN);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(audit[0]).toMatchObject({
+      agentID: "assay-verifier",
+      policy: "error",
+      error: "policy error",
+    });
   });
 
   it("encodes query parameters and bounds pagination", async () => {
@@ -363,6 +470,105 @@ describe("github_api writes", () => {
         requestBytes: Buffer.byteLength(JSON.stringify({ body: "hello" })),
       }),
     ]);
+  });
+
+  it("passes broker context to write policy and authorize callbacks", async () => {
+    const fetch = mockFetch(async () => jsonResponse({ id: 1 }, 201));
+    const policySeen: GithubPolicyRequest[] = [];
+    const authorizeSeen: Array<{
+      request: GithubWriteRequest;
+      context: ReturnType<typeof context>;
+    }> = [];
+    const audit: GithubAuditEntry[] = [];
+    const ctx = context({
+      runID: "run-w",
+      sessionID: "ses-w",
+      agentID: "assay-suggester",
+      callID: "call-w",
+    });
+    const result = await tool(
+      {
+        policy: async (request, brokerContext) => {
+          expect(brokerContext.agentID).toBe("assay-suggester");
+          policySeen.push(request);
+          return true;
+        },
+        writes: {
+          allow: ["create_issue_comment"],
+          authorize: async (request, brokerContext) => {
+            authorizeSeen.push({
+              request,
+              context: brokerContext as ReturnType<typeof context>,
+            });
+            return brokerContext.callID === "call-w";
+          },
+        },
+        audit: (entry) => audit.push(entry),
+      },
+      { fetch },
+    ).execute(
+      {
+        method: "POST",
+        path: "/repos/acme/app/issues/7/comments",
+        body: { body: "sensitive-body-text" },
+      },
+      ctx,
+    );
+
+    expect(result.isError).toBeUndefined();
+    expect(policySeen[0]).toMatchObject({
+      operation: "create_issue_comment",
+      owner: "acme",
+      repo: "app",
+      number: 7,
+      summary: "comment on acme/app#7",
+      body: { body: "sensitive-body-text" },
+    });
+    expect(policySeen[0]?.method).toBe("POST");
+    expect(authorizeSeen[0]?.context).toBe(ctx);
+    expect(audit[0]).toMatchObject({
+      runID: "run-w",
+      sessionID: "ses-w",
+      agentID: "assay-suggester",
+      callID: "call-w",
+      policy: "allow",
+      authorized: true,
+      status: 201,
+    });
+    expect(JSON.stringify(audit)).not.toContain("sensitive-body-text");
+  });
+
+  it("denies a policy-rejected write before authorize or fetch", async () => {
+    const fetch = vi.fn();
+    const authorize = vi.fn(() => true);
+    const audit: GithubAuditEntry[] = [];
+    const result = await tool(
+      {
+        policy: () => false,
+        writes: { allow: ["create_issue_comment"], authorize },
+        audit: (entry) => audit.push(entry),
+      },
+      { fetch },
+    ).execute(
+      {
+        method: "POST",
+        path: "/repos/acme/app/issues/7/comments",
+        body: { body: "sensitive-body-text" },
+      },
+      context(),
+    );
+
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain("denied by policy");
+    expect(authorize).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(audit[0]).toMatchObject({
+      operation: "create_issue_comment",
+      policy: "deny",
+      authorized: false,
+      error: "policy denied",
+    });
+    expect(JSON.stringify(audit)).not.toContain("sensitive-body-text");
   });
 
   it("honours the authorization callback and treats a throw as denial", async () => {

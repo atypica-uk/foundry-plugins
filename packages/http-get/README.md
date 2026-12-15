@@ -45,3 +45,36 @@ The plugin declares a brokered tool named `http_get`:
 The tool handler still runs in the host process and is trusted code. DNS
 rebinding between the preflight lookup and the actual fetch is a residual risk;
 pin or proxy the transport if that matters for your deployment.
+
+## Per-agent policy and audit
+
+Add `authorize(request, context)` and `audit(entry)` to narrow host access per
+agent or stage and attribute calls:
+
+```ts
+httpGet({
+  hosts: ["docs.example.com", "example.org"],
+  authorize(request, context) {
+    // request: { url, host, method }; context is BrokeredToolContext.
+    return context.agentID !== "assay-summarizer" && request.host === "docs.example.com";
+  },
+  audit(entry) {
+    // entry.agentID, runID, sessionID and callID attribute the call.
+  },
+});
+```
+
+`authorize` runs after the exact host allowlist check and before DNS lookup or
+fetch, on the initial request and on every redirect hop. Return `true` to allow;
+any other return value or a thrown error denies fail-closed as a tool error
+(`http_get request denied by policy` or `http_get request policy check failed`)
+without resolving or fetching the target. Denied hosts or redirects are audited
+with `authorized: false` and an error label; per-hop values are reset when a
+redirect advances so a blocked target never inherits the previous hop's status
+or authorization.
+
+`audit(entry)` receives run/session/agent/call attribution, the final method,
+URL and host, status, duration, response bytes, redirect count, policy decision
+and a short error label. It never receives response bodies. Audit failures are
+swallowed. The global host allowlist, SSRF checks, redirect revalidation,
+content-type checks and bounds remain the outer invariants.

@@ -1,4 +1,9 @@
-import { FoundryError, type CredentialSource, type Json } from "@atypica/foundry";
+import {
+  FoundryError,
+  type BrokeredToolContext,
+  type CredentialSource,
+  type Json,
+} from "@atypica/foundry";
 
 /** The write operations the plugin can enable. Reads are always available. */
 export const WRITE_OPERATIONS = [
@@ -14,18 +19,18 @@ export const WRITE_OPERATIONS = [
 /** A write operation name accepted by `writes.allow`. */
 export type GithubWriteOperation = (typeof WRITE_OPERATIONS)[number];
 
-/** A write request presented to the optional authorization callback. */
-export interface GithubWriteRequest {
-  /** The operation selected by the method and path. */
-  operation: GithubWriteOperation;
+/** A request presented to the policy callback and, for writes, authorize. */
+export interface GithubPolicyRequest {
   /** The HTTP method. */
-  method: "POST" | "PATCH" | "PUT" | "DELETE";
+  method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
   /** The canonical API path, such as `/repos/acme/app/issues/7/comments`. */
   path: string;
   /** Validated query parameters. */
   query: Record<string, string>;
   /** The request body, when present. Untrusted; never logged by the plugin. */
   body?: Record<string, Json>;
+  /** The write operation, when the request is a write. */
+  operation?: GithubWriteOperation;
   /** The repository owner parsed from the path, when present. */
   owner?: string;
   /** The repository name parsed from the path, when present. */
@@ -36,8 +41,24 @@ export interface GithubWriteRequest {
   summary: string;
 }
 
+/** A write request presented to the optional authorization callback. */
+export interface GithubWriteRequest extends GithubPolicyRequest {
+  /** The operation selected by the method and path. */
+  operation: GithubWriteOperation;
+  /** The HTTP method. */
+  method: "POST" | "PATCH" | "PUT" | "DELETE";
+}
+
 /** One completed request, for host-side auditing. */
 export interface GithubAuditEntry {
+  /** The host run that invoked the tool. */
+  runID: string;
+  /** The OpenCode session that invoked the tool. */
+  sessionID: string;
+  /** The agent descriptor resolved for the session. */
+  agentID: string;
+  /** The unique tool call id. */
+  callID: string;
   /** The HTTP method. */
   method: string;
   /** The canonical API path. */
@@ -48,8 +69,10 @@ export interface GithubAuditEntry {
   durationMs: number;
   /** The write operation, when the request was a write. */
   operation?: GithubWriteOperation;
-  /** Whether an authorization callback allowed a write. */
+  /** Whether authorization allowed a write; false when a policy denied one. */
   authorized?: boolean;
+  /** The policy callback decision, when a policy callback is configured. */
+  policy?: "allow" | "deny" | "error";
   /** Request body bytes, without the body content. */
   requestBytes?: number;
   /** Response body bytes. */
@@ -72,13 +95,26 @@ export interface GithubOptions {
   /** The outgoing User-Agent; defaults to the package name. */
   userAgent?: string;
   /**
+   * Optional per-request policy evaluated for reads and writes before any
+   * upstream call. Return `true` to allow; any other return or a throw denies.
+   * The callback receives the broker context so a host can apply per-agent
+   * repository/path/method scopes.
+   */
+  policy?: (
+    request: GithubPolicyRequest,
+    context: BrokeredToolContext,
+  ) => boolean | Promise<boolean>;
+  /**
    * Explicit write opt-in. Omitted means every non-GET request is denied.
    * `allow` must be non-empty and names the enabled operations.
    */
   writes?: {
     allow: readonly GithubWriteOperation[];
     /** Return `false` to deny a write. A throw also denies. */
-    authorize?: (request: GithubWriteRequest) => boolean | Promise<boolean>;
+    authorize?: (
+      request: GithubWriteRequest,
+      context: BrokeredToolContext,
+    ) => boolean | Promise<boolean>;
   };
   /** Optional host-side audit sink; errors are swallowed. */
   audit?: (entry: GithubAuditEntry) => void;
@@ -90,9 +126,16 @@ export interface ResolvedGithubOptions {
   timeoutMs: number;
   maxBytes: number;
   userAgent: string;
+  policy?: (
+    request: GithubPolicyRequest,
+    context: BrokeredToolContext,
+  ) => boolean | Promise<boolean>;
   writes: {
     allow: ReadonlySet<GithubWriteOperation>;
-    authorize?: (request: GithubWriteRequest) => boolean | Promise<boolean>;
+    authorize?: (
+      request: GithubWriteRequest,
+      context: BrokeredToolContext,
+    ) => boolean | Promise<boolean>;
   };
   audit?: (entry: GithubAuditEntry) => void;
 }
@@ -208,11 +251,15 @@ export function resolveOptions(options: GithubOptions): ResolvedGithubOptions {
   if (options.audit !== undefined && typeof options.audit !== "function") {
     invalid("github: audit must be a function");
   }
+  if (options.policy !== undefined && typeof options.policy !== "function") {
+    invalid("github: policy must be a function");
+  }
   return {
     token: normalizeToken(options.token),
     timeoutMs: boundedInteger("timeoutMs", options.timeoutMs, DEFAULT_TIMEOUT_MS, 1, MAX_TIMEOUT_MS),
     maxBytes: boundedInteger("maxBytes", options.maxBytes, DEFAULT_MAX_BYTES, 1, MAX_MAX_BYTES),
     userAgent,
+    ...(options.policy === undefined ? {} : { policy: options.policy }),
     writes: normalizeWrites(options.writes),
     ...(options.audit === undefined ? {} : { audit: options.audit }),
   };

@@ -2,7 +2,13 @@ import { createServer } from "node:http";
 import { once } from "node:events";
 import { describe, expect, it, vi } from "vitest";
 import { FoundryError } from "@atypica/foundry";
-import { httpGet, type HttpGetDependencies, type HttpGetOptions } from "../src/index";
+import {
+  httpGet,
+  type HttpGetAuditEntry,
+  type HttpGetDependencies,
+  type HttpGetOptions,
+  type HttpGetRequest,
+} from "../src/index";
 
 const PUBLIC = [{ address: "93.184.216.34", family: 4 }] as const;
 
@@ -19,7 +25,7 @@ function tool(
   return definition;
 }
 
-function context() {
+function context(overrides: Record<string, unknown> = {}) {
   return {
     signal: new AbortController().signal,
     runID: "run",
@@ -27,6 +33,7 @@ function context() {
     agentID: "agent",
     callID: "call",
     progress: () => undefined,
+    ...overrides,
   };
 }
 
@@ -60,6 +67,8 @@ describe("httpGet options", () => {
       { hosts: ["docs.example.com"], maxBytes: 2 * 1024 * 1024 },
       { hosts: ["docs.example.com"], maxRedirects: 11 },
       { hosts: ["docs.example.com"], userAgent: "" },
+      { hosts: ["docs.example.com"], authorize: "nope" },
+      { hosts: ["docs.example.com"], audit: "nope" },
     ]) {
       expect(() => httpGet(options as HttpGetOptions)).toThrow(FoundryError);
     }
@@ -112,6 +121,169 @@ describe("http_get", () => {
     expect(result.content).toContain("HTTP 200");
     expect(result.content).toContain("content-type: text/html");
     expect(result.content).toContain("content-length: 1234");
+  });
+
+  it("evaluates a context-aware policy per hop and attributes audit entries", async () => {
+    const seen: Array<{
+      request: HttpGetRequest;
+      context: ReturnType<typeof context>;
+    }> = [];
+    const audit: HttpGetAuditEntry[] = [];
+    const fetch = vi.fn(
+      async () =>
+        response("sensitive-response-body", 200, { "content-type": "text/plain" }),
+    );
+    const ctx = context({
+      runID: "run-http",
+      sessionID: "ses-http",
+      agentID: "assay-verifier",
+      callID: "call-http",
+    });
+    const definition = tool(
+      {
+        hosts: ["docs.example.com", "other.example.com"],
+        authorize: async (request, brokerContext) => {
+          seen.push({ request, context: brokerContext as ReturnType<typeof context> });
+          return request.host === "docs.example.com" && request.method === "GET";
+        },
+        audit: (entry) => audit.push(entry),
+      },
+      { fetch },
+    );
+
+    const allowed = await definition.execute(
+      { url: "https://docs.example.com/guide" },
+      ctx,
+    );
+    expect(allowed).toEqual({ content: "sensitive-response-body" });
+    expect(seen[0]?.request).toEqual({
+      url: "https://docs.example.com/guide",
+      host: "docs.example.com",
+      method: "GET",
+    });
+    expect(seen[0]?.context.agentID).toBe("assay-verifier");
+    expect(seen[0]?.context.callID).toBe("call-http");
+    expect(audit[0]).toMatchObject({
+      runID: "run-http",
+      sessionID: "ses-http",
+      agentID: "assay-verifier",
+      callID: "call-http",
+      method: "GET",
+      url: "https://docs.example.com/guide",
+      host: "docs.example.com",
+      status: 200,
+      redirects: 0,
+      authorized: true,
+      responseBytes: Buffer.byteLength("sensitive-response-body"),
+    });
+    expect(JSON.stringify(audit)).not.toContain("sensitive-response-body");
+
+    const denied = await definition.execute(
+      { url: "https://other.example.com/guide" },
+      ctx,
+    );
+    expect(denied.isError).toBe(true);
+    expect(denied.content).toContain("denied by policy");
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(audit[1]).toMatchObject({
+      runID: "run-http",
+      agentID: "assay-verifier",
+      callID: "call-http",
+      host: "other.example.com",
+      authorized: false,
+      error: "policy denied",
+    });
+    expect(audit[1]?.status).toBeUndefined();
+  });
+
+  it("re-checks policy on redirects and denies before the redirected fetch", async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        response(null, 302, { location: "https://other.example.com/next" }),
+      )
+      .mockResolvedValueOnce(
+        response("should not happen", 200, { "content-type": "text/plain" }),
+      );
+    const audit: HttpGetAuditEntry[] = [];
+    const result = await tool(
+      {
+        hosts: ["docs.example.com", "other.example.com"],
+        authorize: (request) => request.host === "docs.example.com",
+        audit: (entry) => audit.push(entry),
+      },
+      { fetch },
+    ).execute({ url: "https://docs.example.com/start" }, context());
+
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain("denied by policy");
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(audit[0]).toMatchObject({
+      host: "other.example.com",
+      url: "https://other.example.com/next",
+      authorized: false,
+      error: "policy denied",
+      redirects: 1,
+    });
+    expect(audit[0]?.status).toBeUndefined();
+  });
+
+  it("clears prior-hop state when a redirect target is not allowlisted", async () => {
+    const fetch = vi.fn(async () =>
+      response(null, 302, { location: "https://evil.example/next" }),
+    );
+    const audit: HttpGetAuditEntry[] = [];
+    const result = await tool(
+      {
+        authorize: (request) => request.host === "docs.example.com",
+        audit: (entry) => audit.push(entry),
+      },
+      { fetch },
+    ).execute({ url: "https://docs.example.com/start" }, context());
+
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain("not allowlisted");
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(audit[0]).toMatchObject({
+      host: "evil.example",
+      url: "https://evil.example/next",
+      authorized: false,
+      error: "host not allowlisted",
+      redirects: 1,
+    });
+    expect(audit[0]?.status).toBeUndefined();
+    expect(audit[0]?.responseBytes).toBeUndefined();
+  });
+
+  it("fails closed when the http_get policy throws before DNS or fetch", async () => {
+    const fetch = vi.fn();
+    const lookup = vi.fn(async () => PUBLIC);
+    const audit: HttpGetAuditEntry[] = [];
+    const result = await tool(
+      {
+        authorize: async () => {
+          throw new Error("secret policy failure");
+        },
+        audit: (entry) => audit.push(entry),
+      },
+      { fetch, lookup },
+    ).execute(
+      { url: "https://docs.example.com/" },
+      context({ agentID: "assay-finder", callID: "call-fail" }),
+    );
+
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain("policy check failed");
+    expect(result.content).not.toContain("secret policy failure");
+    expect(fetch).not.toHaveBeenCalled();
+    expect(lookup).not.toHaveBeenCalled();
+    expect(audit[0]).toMatchObject({
+      agentID: "assay-finder",
+      callID: "call-fail",
+      authorized: false,
+      error: "policy error",
+    });
+    expect(audit[0]?.status).toBeUndefined();
   });
 
   it("refuses a host that is not allowlisted without fetching", async () => {

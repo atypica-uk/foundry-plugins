@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.2.0](https://github.com/atypica-uk/foundry-plugins/compare/github-v0.1.1...github-v0.2.0) (2026-12-17)
+
+
+### ⚠ BREAKING CHANGES
+
+* requires @atypica/foundry ^0.2.17 for sidecar descriptor support; policy, writes.authorize and audit callbacks now omit the sidecar descriptor fail-closed and require runtime.broker.mode "host".
+
+### Features
+
+* add sidecar handler bundle to GitHub plugin ([#25](https://github.com/atypica-uk/foundry-plugins/issues/25)) ([b6fb111](https://github.com/atypica-uk/foundry-plugins/commit/b6fb111d050bd3f90986eccec61d170b1f98e5d7))
+
 ## [0.1.1](https://github.com/atypica-uk/foundry-plugins/compare/github-v0.1.0...github-v0.1.1) (2026-12-15)
 
 

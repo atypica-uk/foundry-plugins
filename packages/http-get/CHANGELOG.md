@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.2.0](https://github.com/atypica-uk/foundry-plugins/compare/http-get-v0.1.2...http-get-v0.2.0) (2026-12-17)
+
+
+### ⚠ BREAKING CHANGES
+
+* requires @atypica/foundry ^0.2.17 for sidecar descriptor support; authorize and audit callbacks now omit the sidecar descriptor fail-closed and require runtime.broker.mode "host".
+
+### Features
+
+* add sidecar handler bundle to http-get plugin ([#23](https://github.com/atypica-uk/foundry-plugins/issues/23)) ([59029a1](https://github.com/atypica-uk/foundry-plugins/commit/59029a19c64930bd699c4735b8e67692361a7770))
+
 ## [0.1.2](https://github.com/atypica-uk/foundry-plugins/compare/http-get-v0.1.1...http-get-v0.1.2) (2026-12-15)
 
 

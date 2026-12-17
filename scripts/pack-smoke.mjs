@@ -20,24 +20,19 @@ const REQUIRED_FILES = [
   "dist/index.d.ts",
 ];
 const FORBIDDEN_PREFIXES = ["src/", "test/", "tsconfig"];
-const SIDECAR_BUNDLE_PACKAGES = new Set([
-  "@atypica/foundry-plugin-http-get",
-]);
-const SIDECAR_CHECKS = new Map([
-  [
-    "@atypica/foundry-plugin-http-get",
-    `{
-      const toolPlugin = plugin.httpGet({ hosts: ["example.com"] });
+function sidecarCheck(label, factoryCall) {
+  return `{
+      const toolPlugin = ${factoryCall};
       const tool = toolPlugin.brokeredTools?.[0];
       if (typeof tool?.sidecar?.module !== "string") {
-        throw new Error("http-get plugin has no sidecar descriptor");
+        throw new Error("${label} plugin has no sidecar descriptor");
       }
       const { copyFileSync, mkdtempSync, rmSync, statSync } = await import("node:fs");
       const { tmpdir } = await import("node:os");
       const { join } = await import("node:path");
       const { pathToFileURL } = await import("node:url");
       if (!statSync(tool.sidecar.module).isFile()) {
-        throw new Error("http-get sidecar module is not a file");
+        throw new Error("${label} sidecar module is not a file");
       }
       const sidecarDir = mkdtempSync(join(tmpdir(), "foundry-sidecar-smoke-"));
       try {
@@ -45,14 +40,24 @@ const SIDECAR_CHECKS = new Map([
         copyFileSync(tool.sidecar.module, copied);
         const bundle = await import(pathToFileURL(copied).href);
         if (typeof bundle.run !== "function") {
-          throw new Error("http-get sidecar bundle has no run export");
+          throw new Error("${label} sidecar bundle has no run export");
         }
       } finally {
         rmSync(sidecarDir, { recursive: true, force: true });
       }
-    }`,
+    }`;
+}
+const SIDECAR_CHECKS = new Map([
+  [
+    "@atypica/foundry-plugin-http-get",
+    sidecarCheck("http-get", `plugin.httpGet({ hosts: ["example.com"] })`),
+  ],
+  [
+    "@atypica/foundry-plugin-github",
+    sidecarCheck("github", `plugin.github({ token: "ghp_smoke_token" })`),
   ],
 ]);
+const SIDECAR_BUNDLE_PACKAGES = new Set(SIDECAR_CHECKS.keys());
 
 function run(command, args, cwd) {
   execFileSync(command, args, { cwd, stdio: "inherit", env: process.env });

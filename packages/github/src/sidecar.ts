@@ -75,22 +75,20 @@ function normalizeSidecarOptions(options: unknown): NormalizedSidecarOptions {
     if (!isRecord(options.writes)) {
       throw new Error("github: writes must be an object");
     }
-    if (options.writes.allow !== undefined) {
-      if (!Array.isArray(options.writes.allow)) {
-        throw new Error("github: writes.allow must be a non-empty array");
+    if (!Array.isArray(options.writes.allow) || options.writes.allow.length === 0) {
+      throw new Error("github: writes.allow must be a non-empty array");
+    }
+    for (const operation of options.writes.allow) {
+      if (
+        typeof operation !== "string" ||
+        !WRITE_OPERATION_SET.has(operation)
+      ) {
+        throw new Error(`github: unknown write operation "${String(operation)}"`);
       }
-      for (const operation of options.writes.allow) {
-        if (
-          typeof operation !== "string" ||
-          !WRITE_OPERATION_SET.has(operation)
-        ) {
-          throw new Error(`github: unknown write operation "${String(operation)}"`);
-        }
-        allowed.add(operation as GithubWriteOperation);
-      }
-      if (allowed.size === 0) {
-        throw new Error("github: writes.allow must be a non-empty array");
-      }
+      allowed.add(operation as GithubWriteOperation);
+    }
+    if (allowed.size === 0) {
+      throw new Error("github: writes.allow must be a non-empty array");
     }
   }
   return {

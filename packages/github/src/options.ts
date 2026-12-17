@@ -90,7 +90,8 @@ export interface GithubOptions {
    * Optional per-request policy evaluated for reads and writes before any
    * upstream call. Return `true` to allow; any other return or a throw denies.
    * The callback receives the broker context so a host can apply per-agent
-   * repository/path/method scopes.
+   * repository/path/method scopes. Host-mode only; configuring it omits the
+   * sidecar descriptor and requires `runtime.broker.mode: "host"`.
    */
   policy?: (
     request: GithubPolicyRequest,
@@ -102,13 +103,21 @@ export interface GithubOptions {
    */
   writes?: {
     allow: readonly GithubWriteOperation[];
-    /** Return `false` to deny a write. A throw also denies. */
+    /**
+     * Return `false` to deny a write. A throw also denies. Host-mode only;
+     * configuring it omits the sidecar descriptor and requires
+     * `runtime.broker.mode: "host"`.
+     */
     authorize?: (
       request: GithubWriteRequest,
       context: BrokeredToolContext,
     ) => boolean | Promise<boolean>;
   };
-  /** Optional host-side audit sink; errors are swallowed. */
+  /**
+   * Optional host-side audit sink; errors are swallowed. Host-mode only;
+   * configuring it omits the sidecar descriptor and requires
+   * `runtime.broker.mode: "host"`.
+   */
   audit?: (entry: GithubAuditEntry) => void;
 }
 
@@ -178,7 +187,15 @@ function normalizeToken(value: unknown): string | CredentialSource {
     if (typeof record.getToken !== "function") {
       invalid("github: token source requires a getToken function");
     }
-    return candidate as CredentialSource;
+    const source = candidate as CredentialSource & {
+      getToken: (context: { signal: AbortSignal }) => Promise<{
+        token: string;
+        expiresAt?: Date;
+      }>;
+    };
+    return {
+      getToken: (context) => source.getToken.call(source, context),
+    };
   }
   invalid("github: a token or GITHUB_TOKEN is required");
 }

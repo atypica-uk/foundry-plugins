@@ -20,7 +20,7 @@ const REQUIRED_FILES = [
   "dist/index.d.ts",
 ];
 const FORBIDDEN_PREFIXES = ["src/", "test/", "tsconfig"];
-function sidecarCheck(label, factoryCall) {
+function sidecarCheck(label, factoryCall, input) {
   return `{
       const toolPlugin = ${factoryCall};
       const tool = toolPlugin.brokeredTools?.[0];
@@ -42,6 +42,24 @@ function sidecarCheck(label, factoryCall) {
         if (typeof bundle.run !== "function") {
           throw new Error("${label} sidecar bundle has no run export");
         }
+        const result = await bundle.run(${JSON.stringify(input)}, {
+          fetch: async () =>
+            new Response('{"status":200,"data":{}}', {
+              status: 200,
+              headers: { "content-type": "application/json" },
+            }),
+          signal: new AbortController().signal,
+          progress: () => {},
+          options: tool.sidecar.options,
+          credentials: { GITHUB_TOKEN: "ghp_smoke_token" },
+          runID: "run-smoke",
+          sessionID: "session-smoke",
+          agentID: "agent-smoke",
+          callID: "call-smoke",
+        });
+        if (result?.isError === true) {
+          throw new Error("${label} sidecar run failed: " + result.content);
+        }
       } finally {
         rmSync(sidecarDir, { recursive: true, force: true });
       }
@@ -50,11 +68,19 @@ function sidecarCheck(label, factoryCall) {
 const SIDECAR_CHECKS = new Map([
   [
     "@atypica/foundry-plugin-http-get",
-    sidecarCheck("http-get", `plugin.httpGet({ hosts: ["example.com"] })`),
+    sidecarCheck(
+      "http-get",
+      `plugin.httpGet({ hosts: ["example.com"] })`,
+      { url: "https://example.com/" },
+    ),
   ],
   [
     "@atypica/foundry-plugin-github",
-    sidecarCheck("github", `plugin.github({ token: "ghp_smoke_token" })`),
+    sidecarCheck(
+      "github",
+      `plugin.github({ token: "ghp_smoke_token" })`,
+      { method: "GET", path: "/rate_limit" },
+    ),
   ],
 ]);
 const SIDECAR_BUNDLE_PACKAGES = new Set(SIDECAR_CHECKS.keys());

@@ -69,16 +69,23 @@ describe("github_api sidecar descriptor", () => {
       },
       credentials: { GITHUB_TOKEN: TOKEN },
     });
+    expect(tool.maxEgressBytes).toBe(1_048_576);
     expect(JSON.stringify(tool.sidecar?.options)).not.toContain(TOKEN);
     expect(JSON.stringify(tool.sidecar?.options)).not.toContain("policy");
     expect(JSON.stringify(tool.sidecar?.options)).not.toContain("audit");
     expect(JSON.stringify(tool.sidecar?.options)).not.toContain("authorize");
   });
 
-  it("accepts a refreshing token source as the sidecar credential", () => {
+  it("accepts a refreshing token source as the sidecar credential", async () => {
     const source = { getToken: async () => ({ token: TOKEN }) };
     const tool = definition({ token: source });
-    expect(tool.sidecar?.credentials?.GITHUB_TOKEN).toBe(source);
+    const credential = tool.sidecar?.credentials?.GITHUB_TOKEN as {
+      getToken: (context: { signal: AbortSignal }) => Promise<{ token: string }>;
+    };
+    expect(credential).not.toBe(source);
+    await expect(credential.getToken({ signal: new AbortController().signal })).resolves.toEqual({
+      token: TOKEN,
+    });
   });
 
   it("omits the sidecar descriptor fail-closed for host-only hooks", () => {
@@ -200,5 +207,91 @@ describe("github_api sidecar handler", () => {
     );
     expect(oversized.isError).toBe(true);
     expect(oversized.content).toContain("response exceeded 50 bytes");
+
+    for (const options of [
+      { timeoutMs: 0 },
+      { timeoutMs: 60_001 },
+      { maxBytes: 0 },
+      { maxBytes: 1024 * 1024 + 1 },
+      { userAgent: "" },
+      { writes: {} },
+      { writes: { allow: [] } },
+      { writes: { allow: ["unknown"] } },
+    ]) {
+      await expect(
+        runGithubSidecar(
+          { method: "GET", path: "/repos/acme/app" },
+          context(fetch, options),
+        ),
+        JSON.stringify(options),
+      ).rejects.toThrow(/github: /);
+    }
+  });
+
+  it("declares a compatible maxEgressBytes bound for large responses", () => {
+    const tool = definition({ maxBytes: 1024 * 1024 });
+    expect(tool.maxEgressBytes).toBeGreaterThan(1_048_576);
+    expect(tool.maxEgressBytes).toBeLessThanOrEqual(16 * 1024 * 1024);
+  });
+
+  it("redacts echoed tokens, forwards progress and handles cancellation/timeout", async () => {
+    const progress: string[] = [];
+    const redacted = await runGithubSidecar(
+      { method: "GET", path: "/user" },
+      context(
+        async () =>
+          jsonResponse({ message: `bad token ${TOKEN}` }, 500, {
+            "x-ratelimit-remaining": "42",
+          }),
+        {},
+        { progress: (status: string) => progress.push(status) },
+      ),
+    );
+    expect(redacted.isError).toBe(true);
+    expect(redacted.content).not.toContain(TOKEN);
+    expect(redacted.content).toContain("[REDACTED]");
+    expect(progress).toContain("github: GET /user");
+    expect(progress).toContain("github: GET /user -> 500");
+
+    const controller = new AbortController();
+    controller.abort();
+    const cancelled = await runGithubSidecar(
+      { method: "GET", path: "/user" },
+      context(
+        (_url, init) =>
+          new Promise<Response>((_resolve, reject) => {
+            if (init?.signal?.aborted) {
+              reject(new DOMException("Aborted", "AbortError"));
+              return;
+            }
+            init?.signal?.addEventListener(
+              "abort",
+              () => reject(new DOMException("Aborted", "AbortError")),
+              { once: true },
+            );
+          }),
+        {},
+        { signal: controller.signal },
+      ),
+    );
+    expect(cancelled.isError).toBe(true);
+    expect(cancelled.content).toContain("cancelled");
+
+    const timedOut = await runGithubSidecar(
+      { method: "GET", path: "/user" },
+      context(
+        (_url, init) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener(
+              "abort",
+              () => reject(new DOMException("Aborted", "AbortError")),
+              { once: true },
+            );
+          }),
+        { timeoutMs: 10 },
+      ),
+    );
+    expect(timedOut.isError).toBe(true);
+    expect(timedOut.content).toContain("timed out");
   });
 });

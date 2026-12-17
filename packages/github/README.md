@@ -192,7 +192,8 @@ output, progress or audit entries.
   broker call with a 5-second grace.
 - Response bodies default to 256 KiB (maximum 1 MiB); input is capped at 128 KiB
   plus framing.
-- GitHub redirects are refused (`redirect: "error"`); there is no host outside
+- GitHub redirects are refused: host mode uses `redirect: "error"` and the
+  sidecar handler explicitly rejects 3xx responses; there is no host outside
   `api.github.com`.
 - HTTP 401, rate limits, timeouts, oversized responses and authorization
   denials are tool errors, never crashes.

@@ -1,7 +1,7 @@
 {
   "name": "@atypica/foundry-plugin-github",
   "version": "0.1.1",
-  "description": "Host-side GitHub REST brokered tools with read-only defaults for @atypica/foundry",
+  "description": "GitHub REST brokered tools with sidecar and host compatibility for @atypica/foundry",
   "type": "module",
   "license": "MIT",
   "author": "Luke Smith",

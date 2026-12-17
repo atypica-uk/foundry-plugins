@@ -115,6 +115,10 @@ export function github(
     timeoutMs: Math.min(resolved.timeoutMs + 5_000, 300_000),
     maxInputBytes: 128 * 1024 + 16 * 1024,
     maxOutputBytes: Math.min(resolved.maxBytes + 48 * 1024, 4 * 1024 * 1024),
+    maxEgressBytes: Math.min(
+      Math.max(1_048_576, resolved.maxBytes + 256 * 1024),
+      16 * 1024 * 1024,
+    ),
     async execute(input, context: BrokeredToolContext) {
       const hooks: GithubHandlerHooks = {
         ...(resolved.policy === undefined

@@ -26,9 +26,10 @@ publisher can be attached.
   Release Please keeps one manifest entry per package.
 - **Peer range tracks the current core minor.** Every package declares
   `@atypica/foundry` as a peer dependency and pins the range to the core minor
-  it was built against, currently `^0.2.3`. Core patch releases inside that
-  minor are compatible. A core **minor** release requires a plugin release that
-  raises the peer range; do not widen it silently.
+  it was built against, currently `^0.2.17` for the sidecar-capable plugin
+  releases. Core patch releases inside that minor are compatible. A core
+  **minor** release requires a plugin release that raises the peer range; do not
+  widen it silently.
 - **No `workspace:` dependencies in published manifests.** Depend on
   `@atypica/foundry` as a peer and on vendor SDKs as normal dependencies. If a
   future package needs another plugin at runtime, use a published version

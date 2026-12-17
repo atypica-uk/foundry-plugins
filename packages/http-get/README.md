@@ -1,6 +1,9 @@
 # @atypica/foundry-plugin-http-get
 
 Allowlisted, SSRF-guarded `GET`/`HEAD` access for isolated Foundry agents.
+Ships a self-contained sidecar handler bundle for Foundry's default isolated
+`runtime.broker.mode: "sidecar"` plus the legacy host `execute` handler for
+explicit `runtime.broker.mode: "host"` compatibility.
 
 ```ts
 import { defineConfig } from "@atypica/foundry";
@@ -32,24 +35,42 @@ The plugin declares a brokered tool named `http_get`:
   re-checked against the allowlist.
 - **GET/HEAD only.** No custom headers, cookies or credentials are accepted;
   URLs with embedded credentials are refused.
-- **SSRF guards.** The hostname is resolved before every request. Private,
-  loopback, link-local, multicast, documentation and reserved IPv4/IPv6 ranges
-  are refused.
+- **SSRF guards.** In sidecar mode the host-owned egress relay resolves every
+  hostname, rejects loopback/private/link-local/multicast/reserved addresses,
+  and pins the validated address for the connection with TLS/SNI validation. In
+  host compatibility mode the handler performs a preflight lookup, which retains
+  the documented DNS-rebinding residual; use sidecar mode for enforced egress.
 - **Bounded.** The request deadline defaults to 10 s; the response body defaults
-  to 128 KiB and hard-caps at 1 MiB.
+  to 128 KiB and hard-caps at 1 MiB. The sidecar relay also enforces the declared
+  `maxEgressBytes` across request and response bodies (at least the 1 MiB
+  default, raised with `maxBytes`).
 - **Text only.** `text/*`, JSON, XML, JavaScript and form content types are
   returned. Other content types are refused.
-- **No redirect escape.** `Location` must remain HTTP(S), credential-free and
-  on the allowlist.
+- **No redirect escape.** `Location` must remain on the allowlist and
+  credential-free; each redirect hop is re-validated by the handler and by the
+  host egress relay in sidecar mode. Sidecar mode is HTTPS-only because the
+  declared egress origins are HTTPS; host compatibility mode still accepts
+  HTTP(S).
 
-The tool handler still runs in the host process and is trusted code. DNS
-rebinding between the preflight lookup and the actual fetch is a residual risk;
-pin or proxy the transport if that matters for your deployment.
+## Sidecar mode and host hooks
 
-## Per-agent policy and audit
+Sidecar mode is the default for isolated Foundry and runs the bundled handler in
+the networkless broker container. The bundle carries only serializable options
+and needs no credentials. `context.fetch` goes through the host relay, so the
+handler does not perform DNS lookup itself.
 
-Add `authorize(request, context)` and `audit(entry)` to narrow host access per
-agent or stage and attribute calls:
+`authorize` and `audit` are host-process callbacks and cannot cross the sidecar
+boundary. Configuring either one omits the sidecar descriptor fail-closed so the
+tool cannot silently lose its policy or audit hook; set
+`runtime.broker.mode: "host"` for callback-based configurations until a narrowly
+typed declarative hook is designed (Foundry FUP-28). The global host allowlist,
+redirect revalidation, content-type checks and byte/time bounds remain enforced
+in both modes.
+
+## Per-agent policy and audit (host mode)
+
+In `runtime.broker.mode: "host"`, add `authorize(request, context)` and
+`audit(entry)` to narrow host access per agent or stage and attribute calls:
 
 ```ts
 httpGet({

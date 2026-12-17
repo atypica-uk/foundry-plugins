@@ -20,6 +20,39 @@ const REQUIRED_FILES = [
   "dist/index.d.ts",
 ];
 const FORBIDDEN_PREFIXES = ["src/", "test/", "tsconfig"];
+const SIDECAR_BUNDLE_PACKAGES = new Set([
+  "@atypica/foundry-plugin-http-get",
+]);
+const SIDECAR_CHECKS = new Map([
+  [
+    "@atypica/foundry-plugin-http-get",
+    `{
+      const toolPlugin = plugin.httpGet({ hosts: ["example.com"] });
+      const tool = toolPlugin.brokeredTools?.[0];
+      if (typeof tool?.sidecar?.module !== "string") {
+        throw new Error("http-get plugin has no sidecar descriptor");
+      }
+      const { copyFileSync, mkdtempSync, rmSync, statSync } = await import("node:fs");
+      const { tmpdir } = await import("node:os");
+      const { join } = await import("node:path");
+      const { pathToFileURL } = await import("node:url");
+      if (!statSync(tool.sidecar.module).isFile()) {
+        throw new Error("http-get sidecar module is not a file");
+      }
+      const sidecarDir = mkdtempSync(join(tmpdir(), "foundry-sidecar-smoke-"));
+      try {
+        const copied = join(sidecarDir, "sidecar.mjs");
+        copyFileSync(tool.sidecar.module, copied);
+        const bundle = await import(pathToFileURL(copied).href);
+        if (typeof bundle.run !== "function") {
+          throw new Error("http-get sidecar bundle has no run export");
+        }
+      } finally {
+        rmSync(sidecarDir, { recursive: true, force: true });
+      }
+    }`,
+  ],
+]);
 
 function run(command, args, cwd) {
   execFileSync(command, args, { cwd, stdio: "inherit", env: process.env });
@@ -77,7 +110,10 @@ for (const dir of packageDirs) {
     }
 
     const shipped = new Set(packed[0].files.map((entry) => entry.path));
-    for (const required of REQUIRED_FILES) {
+    const requiredFiles = SIDECAR_BUNDLE_PACKAGES.has(pkg.name)
+      ? [...REQUIRED_FILES, "dist/sidecar.mjs"]
+      : REQUIRED_FILES;
+    for (const required of requiredFiles) {
       if (!shipped.has(required)) {
         throw new Error(`${pkg.name}: tarball is missing ${required}`);
       }
@@ -159,6 +195,10 @@ if (factories.length === 0) {
 }
 if (manifest.default.version !== ${JSON.stringify(pkg.version)}) {
   throw new Error(\`tarball version \${manifest.default.version} does not match ${JSON.stringify(pkg.version)}\`);
+}
+const sidecarCheck = ${JSON.stringify(SIDECAR_CHECKS.get(pkg.name) ?? "")};
+if (sidecarCheck !== "") {
+  await (new Function("plugin", \`return (async () => { \${sidecarCheck} })()\`))(plugin);
 }`,
       ],
       consumer,

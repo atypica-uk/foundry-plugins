@@ -2,6 +2,7 @@ import { createServer } from "node:http";
 import { once } from "node:events";
 import { describe, expect, it, vi } from "vitest";
 import { FoundryError } from "@atypica/foundry";
+import { run as runSidecar } from "../src/sidecar";
 import {
   httpGet,
   type HttpGetAuditEntry,
@@ -21,8 +22,10 @@ function tool(
     { lookup: async () => PUBLIC, ...dependencies },
   );
   const definition = plugin.brokeredTools?.[0];
-  if (definition === undefined) throw new Error("expected a brokered tool");
-  return definition;
+  if (definition === undefined || definition.execute === undefined) {
+    throw new Error("expected a brokered tool");
+  }
+  return { ...definition, execute: definition.execute };
 }
 
 function context(overrides: Record<string, unknown> = {}) {
@@ -457,5 +460,261 @@ describe("http_get", () => {
 
     expect(result.isError).toBe(true);
     expect(result.content).toContain("could not resolve");
+  });
+});
+
+
+function sidecarContext(
+  fetch: typeof globalThis.fetch,
+  options: Record<string, unknown> = {},
+  overrides: Record<string, unknown> = {},
+) {
+  return {
+    fetch,
+    signal: new AbortController().signal,
+    progress: () => undefined,
+    options: {
+      hosts: ["docs.example.com"],
+      timeoutMs: 1_000,
+      maxBytes: 1024,
+      maxRedirects: 2,
+      userAgent: "@atypica/foundry-plugin-http-get",
+      ...options,
+    },
+    runID: "run-sidecar",
+    sessionID: "ses-sidecar",
+    agentID: "agent-sidecar",
+    callID: "call-sidecar",
+    ...overrides,
+  };
+}
+
+describe("http_get sidecar descriptor and handler", () => {
+  it("declares a serializable sidecar bundle when no host hooks are configured", () => {
+    const definition = tool(
+      { hosts: ["docs.example.com"], timeoutMs: 5_000, maxBytes: 2_048, maxRedirects: 1 },
+    );
+    expect(definition.sidecar).toMatchObject({
+      module: expect.stringMatching(/sidecar\.mjs$/),
+      export: "run",
+      options: {
+        hosts: ["docs.example.com"],
+        timeoutMs: 5_000,
+        maxBytes: 2_048,
+        maxRedirects: 1,
+        userAgent: "@atypica/foundry-plugin-http-get",
+      },
+    });
+    expect(definition.sidecar?.credentials).toBeUndefined();
+    expect(JSON.stringify(definition.sidecar)).not.toContain("authorize");
+    expect(JSON.stringify(definition.sidecar)).not.toContain("audit");
+  });
+
+  it("omits the sidecar descriptor fail-closed when host-only hooks are configured", () => {
+    expect(tool({ authorize: () => true }).sidecar).toBeUndefined();
+    expect(tool({ audit: () => undefined }).sidecar).toBeUndefined();
+    expect(tool({ authorize: () => true, audit: () => undefined }).sidecar).toBeUndefined();
+  });
+
+  it("fetches through context.fetch with allowlist, headers and redirects", async () => {
+    const seen: Array<{ url: string; method?: string; userAgent?: string | null }> = [];
+    const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      seen.push({
+        url,
+        method: init?.method,
+        userAgent: new Headers(init?.headers).get("user-agent"),
+      });
+      if (url === "https://docs.example.com/start") {
+        return response(null, 302, { location: "https://other.example.com/next" });
+      }
+      return response("sidecar body", 200, {
+        "content-type": "text/plain; charset=utf-8",
+      });
+    });
+    const result = await runSidecar(
+      { url: "https://docs.example.com/start" },
+      sidecarContext(fetch, {
+        hosts: ["docs.example.com", "other.example.com"],
+        userAgent: "sidecar-agent",
+      }),
+    );
+
+    expect(result).toEqual({ content: "sidecar body" });
+    expect(seen).toEqual([
+      {
+        url: "https://docs.example.com/start",
+        method: "GET",
+        userAgent: "sidecar-agent",
+      },
+      {
+        url: "https://other.example.com/next",
+        method: "GET",
+        userAgent: "sidecar-agent",
+      },
+    ]);
+  });
+
+  it("re-checks hosts, methods, bounds and timeouts without host DNS callbacks", async () => {
+    const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/slow")) {
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener(
+            "abort",
+            () => reject(new DOMException("Aborted", "AbortError")),
+            { once: true },
+          );
+        });
+      }
+      return response("x".repeat(32), 200, { "content-type": "text/plain" });
+    });
+    const denied = await runSidecar(
+      { url: "https://evil.example/" },
+      sidecarContext(fetch),
+    );
+    expect(denied.isError).toBe(true);
+    expect(denied.content).toContain("not allowlisted");
+    expect(fetch).not.toHaveBeenCalled();
+
+    const oversized = await runSidecar(
+      { url: "https://docs.example.com/large" },
+      sidecarContext(fetch, { maxBytes: 4 }),
+    );
+    expect(oversized.isError).toBe(true);
+    expect(oversized.content).toContain("exceeded 4 bytes");
+
+    const invalid = await runSidecar(
+      { url: "https://docs.example.com/", method: "POST" },
+      sidecarContext(fetch),
+    );
+    expect(invalid.isError).toBe(true);
+
+    const timedOut = await runSidecar(
+      { url: "https://docs.example.com/slow" },
+      sidecarContext(fetch, { timeoutMs: 10 }),
+    );
+    expect(timedOut.isError).toBe(true);
+    expect(timedOut.content).toContain("timed out");
+  });
+
+  it("strips URL fragments so the relay receives fragment-free targets", async () => {
+    const urls: string[] = [];
+    const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      urls.push(url);
+      if (url.includes("/redirect")) {
+        return response(null, 302, {
+          location: "https://docs.example.com/next#section",
+        });
+      }
+      return response("ok", 200, {
+        "content-type": "text/plain",
+        ...(init?.method === "HEAD" ? {} : {}),
+      });
+    });
+    for (const input of [
+      { url: "https://docs.example.com/page#section" },
+      { url: "https://docs.example.com/trailing#" },
+      { url: "https://docs.example.com/redirect" },
+    ]) {
+      const result = await runSidecar(input, sidecarContext(fetch));
+      expect(result.isError).toBeUndefined();
+    }
+    expect(urls).toEqual([
+      "https://docs.example.com/page",
+      "https://docs.example.com/trailing",
+      "https://docs.example.com/redirect",
+      "https://docs.example.com/next",
+    ]);
+  });
+
+  it("rejects HTTP targets cleanly in sidecar mode without calling the relay", async () => {
+    const fetch = vi.fn();
+    const result = await runSidecar(
+      { url: "http://docs.example.com/" },
+      sidecarContext(fetch),
+    );
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain("https");
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("covers redirect allowlist, redirect validation, maxRedirects, HEAD and non-text errors", async () => {
+    const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.signal?.aborted) {
+        throw new DOMException("Aborted", "AbortError");
+      }
+      const url = String(input);
+      if (url.endsWith("/outside")) {
+        return response(null, 302, { location: "https://evil.example/" });
+      }
+      if (url.endsWith("/bad-redirect")) {
+        return response(null, 302, { location: "http://user:pass@docs.example.com/" });
+      }
+      if (url.endsWith("/loop")) {
+        return response(null, 302, { location: "https://docs.example.com/loop" });
+      }
+      if (url.endsWith("/binary")) {
+        return response("PNG", 200, { "content-type": "image/png" });
+      }
+      if (init?.method === "HEAD") {
+        return response(null, 200, {
+          "content-type": "text/html",
+          "content-length": "1234",
+        });
+      }
+      return response("not found", 404, { "content-type": "text/plain" });
+    });
+
+    const outside = await runSidecar(
+      { url: "https://docs.example.com/outside" },
+      sidecarContext(fetch),
+    );
+    expect(outside.isError).toBe(true);
+    expect(outside.content).toContain("not allowlisted");
+
+    const badRedirect = await runSidecar(
+      { url: "https://docs.example.com/bad-redirect" },
+      sidecarContext(fetch),
+    );
+    expect(badRedirect.isError).toBe(true);
+    expect(badRedirect.content).toContain("redirect is not allowed");
+
+    const loop = await runSidecar(
+      { url: "https://docs.example.com/loop" },
+      sidecarContext(fetch, { maxRedirects: 1 }),
+    );
+    expect(loop.isError).toBe(true);
+    expect(loop.content).toContain("exceeded 1 redirects");
+
+    const binary = await runSidecar(
+      { url: "https://docs.example.com/binary" },
+      sidecarContext(fetch),
+    );
+    expect(binary.isError).toBe(true);
+    expect(binary.content).toContain("non-text");
+
+    const head = await runSidecar(
+      { url: "https://docs.example.com/", method: "HEAD" },
+      sidecarContext(fetch),
+    );
+    expect(head.content).toContain("content-length: 1234");
+
+    const notFound = await runSidecar(
+      { url: "https://docs.example.com/missing" },
+      sidecarContext(fetch),
+    );
+    expect(notFound.isError).toBe(true);
+    expect(notFound.content).toContain("HTTP 404");
+
+    const cancelled = new AbortController();
+    cancelled.abort();
+    const aborted = await runSidecar(
+      { url: "https://docs.example.com/" },
+      sidecarContext(fetch, {}, { signal: cancelled.signal }),
+    );
+    expect(aborted.isError).toBe(true);
+    expect(aborted.content).toContain("cancelled");
   });
 });

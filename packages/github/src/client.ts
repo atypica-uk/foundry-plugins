@@ -229,6 +229,20 @@ export class GithubClient {
         };
       }
 
+      if (response.status >= 300 && response.status < 400) {
+        await response.body?.cancel().catch(() => undefined);
+        return {
+          content: JSON.stringify({
+            status: response.status,
+            error: "github_api redirects are refused",
+          }),
+          isError: true,
+          status: response.status,
+          durationMs: Date.now() - started,
+          error: "redirect refused",
+        };
+      }
+
       let bounded: BoundedBody | BodyFailure;
       try {
         bounded = await readBounded(response, this.#options.maxBytes);

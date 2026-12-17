@@ -1,4 +1,4 @@
-import type { GithubWriteOperation } from "./options.js";
+import type { GithubWriteOperation } from "./operations.js";
 
 /** The parsed repository coordinates from an API path. */
 export interface RepoCoordinates {

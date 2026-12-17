@@ -1,8 +1,11 @@
 # @atypica/foundry-plugin-github
 
-Host-side GitHub REST tools for `@atypica/foundry` isolated agents. The token
-stays in the host process; the agent calls a brokered tool and never receives a
-credential or network access.
+GitHub REST brokered tools for `@atypica/foundry` isolated agents. Ships a
+self-contained sidecar handler bundle for Foundry's default isolated
+`runtime.broker.mode: "sidecar"` plus the legacy host `execute` handler for
+explicit `runtime.broker.mode: "host"` compatibility. The host resolves the
+token and delivers it only to the declaring tool's worker for a call; the agent
+container never receives a credential or network access.
 
 Brokered tools are **isolated-only**. Embedded and client mode own their tools,
 so the plugin is rejected there.
@@ -37,6 +40,24 @@ Agents must declare `github_api` in `tools`:
 ```yaml
 tools: [read, grep, glob, github_api]
 ```
+
+## Sidecar mode and host hooks
+
+Sidecar mode runs the bundled handler in the networkless broker container. The
+token is declared as a host-resolved `sidecar.credentials.GITHUB_TOKEN` value
+(static string or refreshing `getToken` source), never in `sidecar.options`,
+argv, environment, manifest or the agent container; the host in-memory store
+delivers only this tool's resolved token to the worker for the call. The host
+egress relay enforces the fixed `api.github.com` origin, the enabled read/write
+methods, TLS/SNI validation and `maxEgressBytes`.
+
+`policy`, `writes.authorize` and `audit` are host-process callbacks and cannot
+cross the sidecar boundary. Configuring any of them omits the sidecar descriptor
+fail-closed so the tool cannot silently lose its policy, authorization or audit
+logic; set `runtime.broker.mode: "host"` for callback-based configurations until
+a narrowly typed declarative hook is designed (Foundry FUP-28). The fixed path
+allowlist, write opt-in, method/body/query validation, response bounds and
+redirect refusal are enforced in both modes.
 
 ## The `github_api` tool
 
@@ -100,7 +121,7 @@ Writes are disabled unless the operation is named in `writes.allow`:
 | `set_labels` | `PUT /repos/{owner}/{repo}/issues/{n}/labels` |
 | `remove_label` | `DELETE /repos/{owner}/{repo}/issues/{n}/labels/{name}` |
 
-`authorize(request, context)` runs before an enabled write and can deny it by
+In host compatibility mode, `authorize(request, context)` runs before an enabled write and can deny it by
 returning `false` or throwing. The request contains the operation, method,
 path, query, body, repository coordinates and a short summary; `context` is the
 Foundry `BrokeredToolContext` (`agentID`, `sessionID`, `runID`, `callID`,
@@ -111,9 +132,9 @@ status, duration, operation, authorization decision, policy decision,
 request/response bytes and a short error label. It never receives the token or
 the request/response bodies. Audit failures are swallowed.
 
-## Per-agent policy
+## Per-agent policy (host mode)
 
-Add `policy(request, context)` to narrow the fixed read path allowlist per agent
+In `runtime.broker.mode: "host"`, add `policy(request, context)` to narrow the fixed read path allowlist per agent
 or stage and to gate writes in one place:
 
 ```ts
@@ -159,8 +180,11 @@ github({
 
 Without `token`, the plugin reads `GITHUB_TOKEN`. A source is called on the host
 and cached until 60 seconds before `expiresAt`; a source failure fails the tool
-call closed. Tokens never appear in the generated config, agent environment,
-tool output, progress or audit entries.
+call closed. In sidecar mode the same source is owned by Foundry's in-memory
+sidecar credential store so refreshes reach future calls without restarting the
+sidecar; a failed refresh removes the credential and fails later calls closed.
+Tokens never appear in the generated config, agent environment, manifest, tool
+output, progress or audit entries.
 
 ## Bounds and failure behavior
 
@@ -168,12 +192,14 @@ tool output, progress or audit entries.
   broker call with a 5-second grace.
 - Response bodies default to 256 KiB (maximum 1 MiB); input is capped at 128 KiB
   plus framing.
-- GitHub redirects are refused (`redirect: "error"`); there is no host outside
+- GitHub redirects are refused: host mode uses `redirect: "error"` and the
+  sidecar handler explicitly rejects 3xx responses; there is no host outside
   `api.github.com`.
 - HTTP 401, rate limits, timeouts, oversized responses and authorization
   denials are tool errors, never crashes.
 - `egress` declares `api.github.com` and only the write methods enabled by
-  `writes.allow`. It is declarative; the handler is trusted host code.
+  `writes.allow`. Sidecar mode enforces it in the host egress relay; host mode
+  retains the declarative/trusted-handler residual.
 - A configured `policy` callback is fail-closed: only an exact `true` allows
   the call, and throws or non-boolean returns deny before any fetch.
 

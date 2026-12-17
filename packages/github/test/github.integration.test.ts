@@ -23,7 +23,9 @@ describe.skipIf(!enabled)("GitHub integration", () => {
     }
     const plugin = github();
     const tool = plugin.brokeredTools?.[0];
-    if (tool === undefined) throw new Error("expected a brokered tool");
+    if (tool === undefined || tool.execute === undefined) {
+      throw new Error("expected a brokered tool");
+    }
 
     const result = await tool.execute({ method: "GET", path: `/repos/${repo}` }, context());
     expect(result.isError).toBeUndefined();

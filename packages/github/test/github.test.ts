@@ -20,8 +20,10 @@ function tool(
     dependencies,
   );
   const definition = plugin.brokeredTools?.[0];
-  if (definition === undefined) throw new Error("expected a brokered tool");
-  return definition;
+  if (definition === undefined || definition.execute === undefined) {
+    throw new Error("expected a brokered tool");
+  }
+  return Object.assign(definition, { execute: definition.execute });
 }
 
 function context(overrides: Record<string, unknown> = {}) {

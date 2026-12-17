@@ -11,11 +11,14 @@ importers:
   packages/github:
     devDependencies:
       '@atypica/foundry':
-        specifier: 0.2.9
-        version: 0.2.9(@opencode/client@2.4.6(effect@4.1.0))(@opencode/sdk@2.4.6(@ai-sdk/provider-utils@5.0.88(zod@4.6.7))(@aws-sdk/credential-provider-node@3.972.101)(@opentelemetry/api@1.10.0)(@opentui/core@0.9.13(typescript@7.0.2)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0(@opentelemetry/api@1.10.0))(typescript@7.0.2)(web-tree-sitter@0.25.10)(ws@8.23.1))
+        specifier: 0.2.17
+        version: 0.2.17(@opencode/client@2.4.6(effect@4.1.0))(@opencode/sdk@2.4.6(@ai-sdk/provider-utils@5.0.88(zod@4.6.7))(@aws-sdk/credential-provider-node@3.972.101)(@opentelemetry/api@1.10.0)(@opentui/core@0.9.13(typescript@7.0.2)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0(@opentelemetry/api@1.10.0))(typescript@7.0.2)(web-tree-sitter@0.25.10)(ws@8.23.1))
       '@types/node':
         specifier: 26.6.11
         version: 26.6.11
+      esbuild:
+        specifier: 0.21.5
+        version: 0.21.5
       typescript:
         specifier: ^7.0.2
         version: 7.0.2

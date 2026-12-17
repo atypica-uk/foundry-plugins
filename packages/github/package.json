@@ -1,7 +1,7 @@
 {
   "name": "@atypica/foundry-plugin-github",
   "version": "0.1.1",
-  "description": "Host-side GitHub REST brokered tools with read-only defaults for @atypica/foundry",
+  "description": "GitHub REST brokered tools with sidecar and host compatibility for @atypica/foundry",
   "type": "module",
   "license": "MIT",
   "author": "Luke Smith",
@@ -42,8 +42,8 @@
     "LICENSE"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "prepack": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && node scripts/build-sidecar.mjs",
+    "prepack": "npm run build",
     "prepublishOnly": "npm run typecheck && npm test",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit",
     "test": "vitest run"
@@ -52,12 +52,13 @@
     "access": "public"
   },
   "peerDependencies": {
-    "@atypica/foundry": "^0.2.9"
+    "@atypica/foundry": "^0.2.17"
   },
   "devDependencies": {
-    "@atypica/foundry": "0.2.9",
+    "@atypica/foundry": "0.2.17",
     "@types/node": "26.6.11",
     "typescript": "^7.0.2",
-    "vitest": "^2.1.9"
+    "vitest": "^2.1.9",
+    "esbuild": "0.21.5"
   }
 }

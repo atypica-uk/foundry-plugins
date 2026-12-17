@@ -1,3 +1,5 @@
+import { isIP } from "node:net";
+
 const DEFAULT_TIMEOUT_MS = 10_000;
 const MAX_TIMEOUT_MS = 60_000;
 const DEFAULT_MAX_BYTES = 128 * 1024;
@@ -86,6 +88,7 @@ export interface HttpGetHandlerHooks {
 export interface HttpGetHandlerRuntime {
   fetch: typeof globalThis.fetch;
   lookup?: (host: string) => Promise<readonly { address: string; family: number }[]>;
+  httpsOnly?: boolean;
   signal: AbortSignal;
   progress: (status: string) => void;
   runID: string;
@@ -225,6 +228,7 @@ function parseInput(value: unknown): ParsedInput {
   } catch {
     throw new Error("http_get url is not a valid URL");
   }
+  url.hash = "";
   assertRemoteURL(url);
   return { url, method };
 }
@@ -288,8 +292,9 @@ function isPrivateIPv6(address: string): boolean {
 }
 
 function isPrivateAddress(address: string): boolean {
-  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(address)) return isPrivateIPv4(address);
-  if (address.includes(":")) return isPrivateIPv6(address);
+  const family = isIP(address);
+  if (family === 4) return isPrivateIPv4(address);
+  if (family === 6) return isPrivateIPv6(address);
   return true;
 }
 
@@ -403,6 +408,10 @@ async function fetchText(
       trace.error = "host not allowlisted";
       return failure(`http_get host is not allowlisted: ${host}`);
     }
+    if (runtime.httpsOnly === true && url.protocol !== "https:") {
+      trace.error = "https required";
+      return failure("http_get sidecar mode only allows https URLs");
+    }
     if (runtime.hooks?.authorize !== undefined) {
       let allowed: boolean;
       try {
@@ -464,6 +473,7 @@ async function fetchText(
       let next: URL;
       try {
         next = new URL(location, url);
+        next.hash = "";
       } catch {
         trace.error = "invalid redirect";
         return failure(`http_get redirect location is invalid: ${location}`);

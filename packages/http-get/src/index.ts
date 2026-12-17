@@ -157,6 +157,10 @@ export function httpGet(
     },
     timeoutMs: Math.min(resolved.timeoutMs + 5_000, 300_000),
     maxOutputBytes: Math.min(resolved.maxBytes + 16 * 1024, 4 * 1024 * 1024),
+    maxEgressBytes: Math.min(
+      Math.max(1_048_576, resolved.maxBytes + 256 * 1024),
+      16 * 1024 * 1024,
+    ),
     async execute(input, context: BrokeredToolContext): Promise<ToolResult> {
       const hooks: HttpGetHandlerHooks = {
         ...(resolved.authorize === undefined

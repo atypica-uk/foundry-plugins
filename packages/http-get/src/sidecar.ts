@@ -23,6 +23,7 @@ export async function run(
   const options = normalizeHttpGetOptions(context.options ?? {});
   return runHttpGetHandler(input, options, {
     fetch: context.fetch,
+    httpsOnly: true,
     signal: context.signal,
     progress: context.progress,
     runID: context.runID,

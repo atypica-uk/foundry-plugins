@@ -2,6 +2,7 @@ import { createServer } from "node:http";
 import { once } from "node:events";
 import { describe, expect, it, vi } from "vitest";
 import { FoundryError } from "@atypica/foundry";
+import { run as runSidecar } from "../src/sidecar";
 import {
   httpGet,
   type HttpGetAuditEntry,
@@ -21,8 +22,10 @@ function tool(
     { lookup: async () => PUBLIC, ...dependencies },
   );
   const definition = plugin.brokeredTools?.[0];
-  if (definition === undefined) throw new Error("expected a brokered tool");
-  return definition;
+  if (definition === undefined || definition.execute === undefined) {
+    throw new Error("expected a brokered tool");
+  }
+  return Object.assign(definition, { execute: definition.execute });
 }
 
 function context(overrides: Record<string, unknown> = {}) {
@@ -457,5 +460,141 @@ describe("http_get", () => {
 
     expect(result.isError).toBe(true);
     expect(result.content).toContain("could not resolve");
+  });
+});
+
+
+function sidecarContext(
+  fetch: typeof globalThis.fetch,
+  options: Record<string, unknown> = {},
+  overrides: Record<string, unknown> = {},
+) {
+  return {
+    fetch,
+    signal: new AbortController().signal,
+    progress: () => undefined,
+    options: {
+      hosts: ["docs.example.com"],
+      timeoutMs: 1_000,
+      maxBytes: 1024,
+      maxRedirects: 2,
+      userAgent: "@atypica/foundry-plugin-http-get",
+      ...options,
+    },
+    runID: "run-sidecar",
+    sessionID: "ses-sidecar",
+    agentID: "agent-sidecar",
+    callID: "call-sidecar",
+    ...overrides,
+  };
+}
+
+describe("http_get sidecar descriptor and handler", () => {
+  it("declares a serializable sidecar bundle when no host hooks are configured", () => {
+    const definition = tool(
+      { hosts: ["docs.example.com"], timeoutMs: 5_000, maxBytes: 2_048, maxRedirects: 1 },
+    );
+    expect(definition.sidecar).toMatchObject({
+      module: expect.stringMatching(/sidecar\.mjs$/),
+      export: "run",
+      options: {
+        hosts: ["docs.example.com"],
+        timeoutMs: 5_000,
+        maxBytes: 2_048,
+        maxRedirects: 1,
+        userAgent: "@atypica/foundry-plugin-http-get",
+      },
+    });
+    expect(definition.sidecar?.credentials).toBeUndefined();
+    expect(JSON.stringify(definition.sidecar)).not.toContain("authorize");
+    expect(JSON.stringify(definition.sidecar)).not.toContain("audit");
+  });
+
+  it("omits the sidecar descriptor fail-closed when host-only hooks are configured", () => {
+    expect(tool({ authorize: () => true }).sidecar).toBeUndefined();
+    expect(tool({ audit: () => undefined }).sidecar).toBeUndefined();
+    expect(tool({ authorize: () => true, audit: () => undefined }).sidecar).toBeUndefined();
+  });
+
+  it("fetches through context.fetch with allowlist, headers and redirects", async () => {
+    const seen: Array<{ url: string; method?: string; userAgent?: string | null }> = [];
+    const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      seen.push({
+        url,
+        method: init?.method,
+        userAgent: new Headers(init?.headers).get("user-agent"),
+      });
+      if (url === "https://docs.example.com/start") {
+        return response(null, 302, { location: "https://other.example.com/next" });
+      }
+      return response("sidecar body", 200, {
+        "content-type": "text/plain; charset=utf-8",
+      });
+    });
+    const result = await runSidecar(
+      { url: "https://docs.example.com/start" },
+      sidecarContext(fetch, {
+        hosts: ["docs.example.com", "other.example.com"],
+        userAgent: "sidecar-agent",
+      }),
+    );
+
+    expect(result).toEqual({ content: "sidecar body" });
+    expect(seen).toEqual([
+      {
+        url: "https://docs.example.com/start",
+        method: "GET",
+        userAgent: "sidecar-agent",
+      },
+      {
+        url: "https://other.example.com/next",
+        method: "GET",
+        userAgent: "sidecar-agent",
+      },
+    ]);
+  });
+
+  it("re-checks hosts, methods, bounds and timeouts without host DNS callbacks", async () => {
+    const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/slow")) {
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener(
+            "abort",
+            () => reject(new DOMException("Aborted", "AbortError")),
+            { once: true },
+          );
+        });
+      }
+      return response("x".repeat(32), 200, { "content-type": "text/plain" });
+    });
+    const denied = await runSidecar(
+      { url: "https://evil.example/" },
+      sidecarContext(fetch),
+    );
+    expect(denied.isError).toBe(true);
+    expect(denied.content).toContain("not allowlisted");
+    expect(fetch).not.toHaveBeenCalled();
+
+    const oversized = await runSidecar(
+      { url: "https://docs.example.com/large" },
+      sidecarContext(fetch, { maxBytes: 4 }),
+    );
+    expect(oversized.isError).toBe(true);
+    expect(oversized.content).toContain("exceeded 4 bytes");
+
+    const invalid = await runSidecar(
+      { url: "https://docs.example.com/", method: "POST" },
+      sidecarContext(fetch),
+    );
+    expect(invalid.isError).toBe(true);
+
+    const timedOut = await runSidecar(
+      { url: "https://docs.example.com/slow" },
+      sidecarContext(fetch, { timeoutMs: 10 }),
+    );
+    expect(timedOut.isError).toBe(true);
+    expect(timedOut.content).toContain("timed out");
   });
 });

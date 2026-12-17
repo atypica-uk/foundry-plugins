@@ -20,6 +20,9 @@ const REQUIRED_FILES = [
   "dist/index.d.ts",
 ];
 const FORBIDDEN_PREFIXES = ["src/", "test/", "tsconfig"];
+const SIDECAR_BUNDLE_PACKAGES = new Set([
+  "@atypica/foundry-plugin-http-get",
+]);
 
 function run(command, args, cwd) {
   execFileSync(command, args, { cwd, stdio: "inherit", env: process.env });
@@ -77,7 +80,10 @@ for (const dir of packageDirs) {
     }
 
     const shipped = new Set(packed[0].files.map((entry) => entry.path));
-    for (const required of REQUIRED_FILES) {
+    const requiredFiles = SIDECAR_BUNDLE_PACKAGES.has(pkg.name)
+      ? [...REQUIRED_FILES, "dist/sidecar.mjs"]
+      : REQUIRED_FILES;
+    for (const required of requiredFiles) {
       if (!shipped.has(required)) {
         throw new Error(`${pkg.name}: tarball is missing ${required}`);
       }

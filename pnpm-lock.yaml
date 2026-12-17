@@ -26,11 +26,14 @@ importers:
   packages/http-get:
     devDependencies:
       '@atypica/foundry':
-        specifier: 0.2.4
-        version: 0.2.4(@opencode/client@2.4.6(effect@4.1.0))(@opencode/sdk@2.4.6(@ai-sdk/provider-utils@5.0.88(zod@4.6.7))(@aws-sdk/credential-provider-node@3.972.101)(@opentelemetry/api@1.10.0)(@opentui/core@0.9.13(typescript@7.0.2)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0(@opentelemetry/api@1.10.0))(typescript@7.0.2)(web-tree-sitter@0.25.10)(ws@8.23.1))
+        specifier: 0.2.17
+        version: 0.2.17(@opencode/client@2.4.6(effect@4.1.0))(@opencode/sdk@2.4.6(@ai-sdk/provider-utils@5.0.88(zod@4.6.7))(@aws-sdk/credential-provider-node@3.972.101)(@opentelemetry/api@1.10.0)(@opentui/core@0.9.13(typescript@7.0.2)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0(@opentelemetry/api@1.10.0))(typescript@7.0.2)(web-tree-sitter@0.25.10)(ws@8.23.1))
       '@types/node':
         specifier: 26.6.11
         version: 26.6.11
+      esbuild:
+        specifier: 0.21.5
+        version: 0.21.5
       typescript:
         specifier: ^7.0.2
         version: 7.0.2
@@ -119,6 +122,16 @@ packages:
   '@anycable/core@0.9.2':
     resolution: {integrity: sha512-x5ZXDcW/N4cxWl93CnbHs/u7qq4793jS2kNPWm+duPrXlrva+ml2ZGT7X9tuOBKzyIHf60zWCdIK7TUgMPAwXA==}
     engines: {node: '>=18.0.0'}
+
+  '@atypica/foundry@0.2.17':
+    resolution: {integrity: sha512-51+11q6Qpk2+ZvV6adSUGMgHxiw3Q9h9AY3oYRKG0/82vkDrRiNH75Bzlumdoe4wxLi2/a83h/d01JGaYVsyzw==}
+    engines: {node: '>=26.4'}
+    peerDependencies:
+      '@opencode/client': '>=2.4.2 <3'
+      '@opencode/sdk': '>=2.4.2 <3'
+    peerDependenciesMeta:
+      '@opencode/client':
+        optional: true
 
   '@atypica/foundry@0.2.4':
     resolution: {integrity: sha512-pJs8Exasd95a/m4i9UdF7r7Y5gGzphtItVDJ9WjnhKWRPO6ksDlNkdAD6HPFBA5WF6rVDkpclz6dGdaYQ/nI0g==}
@@ -2689,6 +2702,14 @@ snapshots:
   '@anycable/core@0.9.2':
     dependencies:
       nanoevents: 7.0.1
+
+  '@atypica/foundry@0.2.17(@opencode/client@2.4.6(effect@4.1.0))(@opencode/sdk@2.4.6(@ai-sdk/provider-utils@5.0.88(zod@4.6.7))(@aws-sdk/credential-provider-node@3.972.101)(@opentelemetry/api@1.10.0)(@opentui/core@0.9.13(typescript@7.0.2)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0(@opentelemetry/api@1.10.0))(typescript@7.0.2)(web-tree-sitter@0.25.10)(ws@8.23.1))':
+    dependencies:
+      '@opencode/sdk': 2.4.6(@ai-sdk/provider-utils@5.0.88(zod@4.6.7))(@aws-sdk/credential-provider-node@3.972.101)(@opentelemetry/api@1.10.0)(@opentui/core@0.9.13(typescript@7.0.2)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0(@opentelemetry/api@1.10.0))(typescript@7.0.2)(vite@5.4.21(@types/node@26.6.11))(web-tree-sitter@0.25.10)(ws@8.23.1)
+      yaml: 2.9.1
+      zod: 4.6.7
+    optionalDependencies:
+      '@opencode/client': 2.4.6(effect@4.1.0)
 
   '@atypica/foundry@0.2.4(@opencode/client@2.4.6(effect@4.1.0))(@opencode/sdk@2.4.6(@ai-sdk/provider-utils@5.0.88(zod@4.6.7))(@aws-sdk/credential-provider-node@3.972.101)(@opentelemetry/api@1.10.0)(@opentui/core@0.9.13(typescript@7.0.2)(web-tree-sitter@0.25.10))(@smithy/signature-v4@5.7.6)(graphql@16.15.0)(redis@6.4.0(@opentelemetry/api@1.10.0))(typescript@7.0.2)(web-tree-sitter@0.25.10)(ws@8.23.1))':
     dependencies:

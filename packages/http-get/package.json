@@ -1,6 +1,6 @@
 {
   "name": "@atypica/foundry-plugin-http-get",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "description": "Allowlisted, SSRF-guarded HTTP GET/HEAD brokered tool for @atypica/foundry",
   "type": "module",
   "license": "MIT",

@@ -42,8 +42,8 @@ The plugin declares a brokered tool named `http_get`:
   the documented DNS-rebinding residual; use sidecar mode for enforced egress.
 - **Bounded.** The request deadline defaults to 10 s; the response body defaults
   to 128 KiB and hard-caps at 1 MiB. The sidecar relay also enforces the declared
-  declared `maxEgressBytes` across request and response bodies (at least the
-  1 MiB default, raised with `maxBytes`).
+  `maxEgressBytes` across request and response bodies (at least the 1 MiB
+  default, raised with `maxBytes`).
 - **Text only.** `text/*`, JSON, XML, JavaScript and form content types are
   returned. Other content types are refused.
 - **No redirect escape.** `Location` must remain on the allowlist and
